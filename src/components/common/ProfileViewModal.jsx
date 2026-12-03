@@ -7,8 +7,8 @@ import {
   Button,
   Box,
   Typography,
-  Avatar,
 } from '@mui/material';
+import UserAvatar from './UserAvatar.jsx';
 
 const ProfileViewModal = ({ open, onClose, user }) => {
   return (
@@ -34,18 +34,12 @@ const ProfileViewModal = ({ open, onClose, user }) => {
       </DialogTitle>
       <DialogContent sx={{ py: 4 }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-          <Avatar 
-            sx={{ 
-              width: 120, 
-              height: 120, 
-              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              fontSize: '3rem',
-              fontWeight: 600,
-              boxShadow: '0 4px 16px rgba(102, 126, 234, 0.4)',
-            }}
-          >
-            {user.name ? user.name.split(' ').map(n => n[0]).join('').toUpperCase() : 'U'}
-          </Avatar>
+          <UserAvatar
+            name={user.name}
+            profileImage={user.profileImage}
+            size={120}
+            sx={{ fontSize: '3rem', boxShadow: '0 4px 16px rgba(102, 126, 234, 0.4)' }}
+          />
           <Typography variant="h5" sx={{ mt: 3, fontWeight: 600, color: 'text.primary' }}>
             {user.name || 'No Name'}
           </Typography>

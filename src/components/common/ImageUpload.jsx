@@ -25,21 +25,19 @@ const ImageUpload = ({
 
   const handleChange = (event) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (file) {
-      // Validate file type
-      const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+      const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
       if (!validTypes.includes(file.type)) {
-        onChange(null, 'Only JPEG, PNG, GIF, and WebP images are allowed');
+        onChange(null, 'Only JPEG, PNG, and WebP images are allowed');
         return;
       }
 
-      // Validate file size
       if (file.size > maxSize) {
-        onChange(null, 'Image size must be less than 5MB');
+        onChange(null, `Image size must be ${Math.floor(maxSize / (1024 * 1024))} MB or smaller`);
         return;
       }
 
-      // Create preview URL
       const reader = new FileReader();
       reader.onloadend = () => {
         onChange({
@@ -68,7 +66,7 @@ const ImageUpload = ({
         type="file"
         ref={inputRef}
         onChange={handleChange}
-        accept="image/jpeg,image/png,image/gif,image/webp"
+        accept="image/jpeg,image/png,image/webp"
         style={{ display: 'none' }}
       />
 
@@ -151,7 +149,7 @@ const ImageUpload = ({
             Click to upload image
           </Typography>
           <Typography variant="caption" color="text.disabled" sx={{ mt: 0.5 }}>
-            Max 5MB (JPEG, PNG, GIF, WebP)
+            Max 5MB (JPEG, PNG, WebP)
           </Typography>
         </Box>
       )}

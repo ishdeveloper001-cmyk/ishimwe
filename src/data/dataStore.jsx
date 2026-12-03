@@ -1,81 +1,94 @@
 import { generateId } from '../utils/validation.jsx';
-import { initialDoctors, initialPatients, initialAppointments } from './mockData.jsx';
 
-export const DEFAULT_SECURITY_QUESTION = 'What is the vision of our clinic?';
-export const DEFAULT_SECURITY_ANSWER = '2070';
-export const SECURITY_QUESTION_OPTIONS = [
-  'What is your nick name?',
-  'When is your birth day?',
-  'What is your former school?'
-];
-export const APPOINTMENT_STATUS_OPTIONS = ['pending', 'approved', 'scheduled', 'completed', 'cancelled'];
+export const APPOINTMENT_STATUS_OPTIONS = ['pending', 'confirmed', 'rejected', 'approved', 'scheduled', 'completed', 'postponed', 'overdue', 'cancelled'];
 
-const normalizeSecurityProfile = (user) => {
-  if (!user) return user;
+const API_URL = import.meta.env.VITE_API_URL || '/api/index.php';
 
-  if (user.role === 'admin') {
-    return {
-      ...user,
-      role: 'admin',
-      securityQuestion: user.securityQuestion || 'What is your nickname?',
-      securityAnswer: user.securityAnswer || ''
-    };
+export const apiRequest = async (action, options = {}) => {
+  const isMultipart = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const headers = isMultipart
+    ? options.headers
+    : { 'Content-Type': 'application/json', ...options.headers };
+  const response = await fetch(`${API_URL}?action=${action}`, {
+    credentials: 'same-origin',
+    ...options,
+    headers,
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    const error = new Error(payload.error || 'API request failed');
+    error.status = response.status;
+    throw error;
   }
-
-  return {
-    ...user,
-    role: user.role || 'patient',
-    securityQuestion: user.securityQuestion || DEFAULT_SECURITY_QUESTION,
-    securityAnswer: user.securityAnswer || DEFAULT_SECURITY_ANSWER
-  };
+  return payload;
 };
 
-// Data store class - Added password support for patients/doctors + localStorage persistence
+const requestBody = (data) => {
+  const { profileImageFile, ...payload } = data;
+  const hasFile = typeof File !== 'undefined' && profileImageFile instanceof File;
+  if (!hasFile && !payload.removeProfileImage) return JSON.stringify(data);
+
+  if (hasFile || payload.removeProfileImage) payload.profileImage = null;
+  const formData = new FormData();
+  formData.append('payload', JSON.stringify(payload));
+  if (hasFile) formData.append('profileImage', profileImageFile);
+  return formData;
+};
+
 class DataStore {
   constructor() {
-    this.doctors = (this._loadFromStorage('doctors') || [...initialDoctors]).map((doctor) => ({
-      ...normalizeSecurityProfile(doctor),
-      role: doctor?.role || 'doctor'
-    }));
-    this.patients = (this._loadFromStorage('patients') || [...initialPatients]).map((patient) => ({
-      ...normalizeSecurityProfile(patient),
-      role: patient?.role || 'patient'
-    }));
-    this.appointments = this._loadFromStorage('appointments') || [...initialAppointments];
-    this.admin = normalizeSecurityProfile(this._loadFromStorage('admin') || {
-      id: 'admin1',
-      role: 'admin',
-      email: 'ishimwe@clinic.com',
-      name: 'Ishimwe',
-      password: 'admin123',
-      securityQuestion: 'What is your nickname?',
-      securityAnswer: 'Ishimwe'
-    });
-    this._saveToStorage();
+    this.doctors = [];
+    this.patients = [];
+    this.appointments = [];
+    this.specializations = [];
+    this.consultations = [];
+    this.ratings = [];
+    this.notifications = [];
+    this.scheduleBlocks = [];
+    this.dateAvailability = [];
+    this.admin = null;
+    this.ready = this.hydrate();
   }
 
-  _loadFromStorage(key) {
+  async hydrate() {
     try {
-      const data = localStorage.getItem(`clinic-${key}`);
-      return data ? JSON.parse(data) : null;
-    } catch {
-      return null;
-    }
+      const data = await apiRequest('data');
+      this.doctors = data.doctors || [];
+      this.patients = data.patients || [];
+      this.appointments = data.appointments || [];
+      this.specializations = data.specializations || [];
+      this.consultations = data.consultations || [];
+      this.ratings = data.ratings || data.feedback || [];
+      this.notifications = data.notifications || [];
+      this.scheduleBlocks = data.scheduleBlocks || [];
+      this.dateAvailability = data.dateAvailability || [];
+      this.admin = data.admin || null;
+      window.dispatchEvent(new CustomEvent('clinic-data-ready'));
+    } catch (error) { console.error('Unable to load clinic data from the database:', error.message); }
   }
 
-  _saveToStorage() {
+  async login(email, password) {
+    const user = await apiRequest('login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    await this.hydrate();
+    return user;
+  }
+
+  getCurrentUser = async () => {
     try {
-      localStorage.setItem('clinic-doctors', JSON.stringify(this.doctors));
-      localStorage.setItem('clinic-patients', JSON.stringify(this.patients));
-      localStorage.setItem('clinic-appointments', JSON.stringify(this.appointments));
-      localStorage.setItem('clinic-admin', JSON.stringify(this.admin));
-    } catch {
-      // ignore storage errors
+      return await apiRequest('me');
+    } catch (error) {
+      if (error.status === 401) return null;
+      throw error;
     }
+  };
+
+  async logout() {
+    return apiRequest('logout', { method: 'POST', body: JSON.stringify({}) });
   }
 
   generateClinicEmail = (fullName, preferredEmail = '') => {
     const source = (preferredEmail || fullName || '').trim();
+    if (source.includes('@')) return source.toLowerCase();
     const localPart = String(source)
       .toLowerCase()
       .replace(/@clinic\.com$/i, '')
@@ -101,29 +114,25 @@ class DataStore {
 
   getDoctorById = (id) => this.doctors.find(d => d.id === id);
 
-  addDoctor = (doctor) => {
+  addDoctor = async (doctor) => {
     const email = this.generateClinicEmail(doctor?.name || '', doctor?.email || '');
     const newDoctor = { 
       ...doctor,
       email,
       id: generateId(), 
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
       role: 'doctor', // Explicit role
-      password: doctor?.password || 'doc123',
-      securityQuestion: doctor?.securityQuestion || DEFAULT_SECURITY_QUESTION,
-      securityAnswer: doctor?.securityAnswer || DEFAULT_SECURITY_ANSWER
     };
-    this.doctors.push(newDoctor);
-    this._saveToStorage();
+    await this.saveRecord('doctor', 'create', newDoctor);
     return newDoctor;
   };
 
-  updateDoctor = (id, updates) => {
+  updateDoctor = async (id, updates) => {
     const index = this.doctors.findIndex(d => d.id === id);
     if (index !== -1) {
-      this.doctors[index] = { ...this.doctors[index], ...updates };
-      this._saveToStorage();
-      return this.doctors[index];
+      const updatedDoctor = { ...this.doctors[index], ...updates };
+      await this.saveRecord('doctor', 'update', updatedDoctor);
+      return updatedDoctor;
     }
     return null;
   };
@@ -132,7 +141,7 @@ class DataStore {
     const index = this.doctors.findIndex(d => d.id === id);
     if (index !== -1) {
       this.doctors.splice(index, 1);
-      this._saveToStorage();
+      apiRequest('delete', { method: 'POST', body: JSON.stringify({ entity: 'doctor', id }) }).then(() => this.hydrate()).catch(console.error);
       return true;
     }
     return false;
@@ -143,27 +152,23 @@ class DataStore {
 
   getPatientById = (id) => this.patients.find(p => p.id === id);
 
-  addPatient = (patient) => {
+  addPatient = async (patient) => {
     const newPatient = { 
       ...patient,
       id: generateId(), 
-      registrationDate: new Date().toISOString().split('T')[0],
+      registrationDate: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
       role: 'patient', // Explicit role
-      password: patient?.password || 'pat123',
-      securityQuestion: patient?.securityQuestion || DEFAULT_SECURITY_QUESTION,
-      securityAnswer: patient?.securityAnswer || DEFAULT_SECURITY_ANSWER
     };
-    this.patients.push(newPatient);
-    this._saveToStorage();
+    await this.saveRecord('patient', 'create', newPatient);
     return newPatient;
   };
 
-  updatePatient = (id, updates) => {
+  updatePatient = async (id, updates) => {
     const index = this.patients.findIndex(p => p.id === id);
     if (index !== -1) {
-      this.patients[index] = { ...this.patients[index], ...updates };
-      this._saveToStorage();
-      return this.patients[index];
+      const updatedPatient = { ...this.patients[index], ...updates };
+      await this.saveRecord('patient', 'update', updatedPatient);
+      return updatedPatient;
     }
     return null;
   };
@@ -172,7 +177,7 @@ class DataStore {
     const index = this.patients.findIndex(p => p.id === id);
     if (index !== -1) {
       this.patients.splice(index, 1);
-      this._saveToStorage();
+      apiRequest('delete', { method: 'POST', body: JSON.stringify({ entity: 'patient', id }) }).then(() => this.hydrate()).catch(console.error);
       return true;
     }
     return false;
@@ -183,46 +188,38 @@ class DataStore {
 
   updateAdmin = (updates) => {
     this.admin = { ...this.admin, ...updates };
-    this._saveToStorage();
+    apiRequest('account', { method: 'POST', body: JSON.stringify({ id: this.admin.id, ...updates }) }).catch(console.error);
     return { ...this.admin };
+  };
+
+  updateAccount = async (updates) => {
+    const result = await apiRequest('account', {
+      method: 'POST',
+      body: requestBody(updates),
+    });
+    await this.hydrate();
+    if (result.user) window.dispatchEvent(new CustomEvent('clinic-user-updated', { detail: result.user }));
+    return result;
   };
 
   // Get all users for auth (patients + doctors + admin)
   getAllUsers = () => {
     return [
-      normalizeSecurityProfile({ ...this.admin }),
-      ...this.doctors.map((doctor) => ({ ...normalizeSecurityProfile(doctor), role: doctor.role || 'doctor' })),
-      ...this.patients.map((patient) => ({ ...normalizeSecurityProfile(patient), role: patient.role || 'patient' }))
+      ...(this.admin ? [{ ...this.admin, role: 'admin' }] : []),
+      ...this.doctors.map((doctor) => ({ ...doctor, role: 'doctor' })),
+      ...this.patients.map((patient) => ({ ...patient, role: 'patient' }))
     ];
   };
 
-  getUserByEmail = (email) => {
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!normalizedEmail) return null;
-    return this.getAllUsers().find(user => user.email && user.email.toLowerCase() === normalizedEmail) || null;
-  };
+  requestPasswordReset = (email) => apiRequest('request-password-reset', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
 
-  updateUserPassword = (email, newPassword) => {
-    const user = this.getUserByEmail(email);
-    if (!user) return null;
-
-    if (user.role === 'admin') {
-      this.admin = { ...this.admin, password: newPassword };
-    } else if (user.role === 'doctor') {
-      const index = this.doctors.findIndex(doctor => doctor.id === user.id);
-      if (index !== -1) {
-        this.doctors[index] = { ...this.doctors[index], password: newPassword };
-      }
-    } else if (user.role === 'patient') {
-      const index = this.patients.findIndex(patient => patient.id === user.id);
-      if (index !== -1) {
-        this.patients[index] = { ...this.patients[index], password: newPassword };
-      }
-    }
-
-    this._saveToStorage();
-    return user;
-  };
+  resetPassword = (token, password) => apiRequest('reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
 
   // Appointment operations
   getAppointments = () => [...this.appointments];
@@ -247,10 +244,10 @@ class DataStore {
       ...appointment,
       id: generateId(),
       status: APPOINTMENT_STATUS_OPTIONS.includes(appointment?.status) ? appointment.status : 'pending',
-      createdAt: new Date().toISOString().split('T')[0]
+      createdAt: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
     };
     this.appointments.push(newAppointment);
-    this._saveToStorage();
+    apiRequest('save', { method: 'POST', body: JSON.stringify({ entity: 'appointment', operation: 'create', ...newAppointment }) }).then(() => this.hydrate()).catch(console.error);
     return newAppointment;
   };
 
@@ -262,21 +259,36 @@ class DataStore {
         ...updates,
         status: APPOINTMENT_STATUS_OPTIONS.includes(updates?.status) ? updates.status : this.appointments[index].status
       };
-      this._saveToStorage();
+      apiRequest('save', { method: 'POST', body: JSON.stringify({ entity: 'appointment', operation: 'update', ...this.appointments[index] }) }).then(() => this.hydrate()).catch(console.error);
       return this.appointments[index];
     }
     return null;
   };
 
   approveAppointment = (id) => {
-    return this.updateAppointment(id, { status: 'approved' });
+    return this.decideAppointment(id, 'approved');
+  };
+
+  decideAppointment = async (id, status, rejectionReason = '') => {
+    const result = await apiRequest('save', {
+      method: 'POST',
+      body: JSON.stringify({
+        entity: 'appointment',
+        operation: 'update',
+        id,
+        status,
+        ...(status === 'rejected' ? { rejectionReason } : {}),
+      }),
+    });
+    await this.hydrate();
+    return result;
   };
 
   deleteAppointment = (id) => {
     const index = this.appointments.findIndex(a => a.id === id);
     if (index !== -1) {
       this.appointments.splice(index, 1);
-      this._saveToStorage();
+      apiRequest('delete', { method: 'POST', body: JSON.stringify({ entity: 'appointment', id }) }).then(() => this.hydrate()).catch(console.error);
       return true;
     }
     return false;
@@ -292,12 +304,43 @@ class DataStore {
       if (appointment.doctorId !== doctorId) return false;
       if (appointment.date !== date) return false;
 
-      const existingStart = new Date(`${appointment.date}T${appointment.time}`);
+      const existingTime = String(appointment.time || '').slice(0, 5);
+      const existingStart = new Date(`${appointment.date}T${existingTime}`);
       const existingEnd = new Date(existingStart.getTime() + appointment.duration * 60000);
 
       return newStart < existingEnd && newEnd > existingStart;
     });
   };
+
+  getSpecializations = () => [...this.specializations];
+  getConsultations = () => [...this.consultations];
+  getRatings = () => [...this.ratings];
+  getNotifications = () => [...this.notifications];
+  getScheduleBlocks = () => [...this.scheduleBlocks];
+  getDateAvailability = () => [...this.dateAvailability];
+
+  saveRecord = async (entity, operation, record) => {
+    const result = await apiRequest('save', {
+      method: 'POST',
+      body: requestBody({ entity, operation, ...record }),
+    });
+    await this.hydrate();
+    return result;
+  };
+
+  deleteRecord = async (entity, id) => {
+    const result = await apiRequest('delete', {
+      method: 'POST',
+      body: JSON.stringify({ entity, id }),
+    });
+    await this.hydrate();
+    return result;
+  };
+
+  markNotificationRead = (id) => apiRequest('notification', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  }).then(() => this.hydrate());
 }
 
 // Create singleton instance

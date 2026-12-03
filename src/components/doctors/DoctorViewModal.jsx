@@ -1,9 +1,10 @@
 import React from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Chip, Rating, Divider, Grid, Avatar,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Chip, Rating, Divider, Grid,
 } from '@mui/material';
 import { CalendarMonth, School, Work, Phone, Email, AccessTime } from '@mui/icons-material';
 import { formatDate } from '../../utils/validation.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 
 const DoctorViewModal = ({ open, onClose, doctor, user }) => {
   if (!doctor) return null;
@@ -24,7 +25,7 @@ const DoctorViewModal = ({ open, onClose, doctor, user }) => {
         <Box className="doctor-profile">
           <Box className="doctor-profile-header">
             <Box className="doctor-profile-image">
-              {doctor.profileImage ? <img src={doctor.profileImage} alt={doctor.name} /> : <Avatar sx={{ width: '100%', height: '100%', fontSize: '3rem', background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)' }}>{doctor.name?.charAt(0)}</Avatar>}
+              <UserAvatar name={doctor.name} profileImage={doctor.profileImage} sx={{ width: '100%', height: '100%', fontSize: '3rem' }} />
             </Box>
             <Box className="doctor-profile-info">
               <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>{doctor.name}</Typography>

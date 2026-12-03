@@ -3,12 +3,10 @@ import {
   Box,
   Button,
   Chip,
-  Rating,
   TextField,
   InputAdornment,
   Paper,
   Typography,
-  Avatar,
 } from '@mui/material';
 import {
   DataGrid,
@@ -20,8 +18,10 @@ import {
   Visibility,
   Edit,
   Delete,
+  LocalHospital,
 } from '@mui/icons-material';
 import dataStore from '../../data/dataStore.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 import DoctorForm from './DoctorForm.jsx';
 import DoctorViewModal from './DoctorViewModal.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
@@ -104,7 +104,18 @@ const DoctorList = ({ user }) => {
     handleFormClose();
   };
 
-  const formatDate = (dateString) => new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  const EmptyDoctors = () => (
+    <Box sx={{ minHeight: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', px: 2 }}>
+      <Box sx={{ textAlign: 'center', maxWidth: 420 }}>
+        <Box sx={{ width: 64, height: 64, mx: 'auto', mb: 1.5, borderRadius: '50%', display: 'grid', placeItems: 'center', color: 'primary.main', bgcolor: 'rgba(99, 102, 241, 0.1)' }}>
+          <LocalHospital sx={{ fontSize: 34 }} />
+        </Box>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>{searchQuery ? 'No doctors found' : 'No doctors registered yet'}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{searchQuery ? 'Try a different name, specialization, or email.' : 'Add a doctor to begin managing specializations, availability and professional information.'}</Typography>
+        {!searchQuery && user?.role === 'admin' && <Button variant="contained" startIcon={<Add />} onClick={handleAddDoctor} sx={{ borderRadius: 2, background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)' }}>Add Doctor</Button>}
+      </Box>
+    </Box>
+  );
   const columns = [
     {
       field: 'profileImage',
@@ -113,12 +124,7 @@ const DoctorList = ({ user }) => {
       sortable: false,
       filterable: false,
       renderCell: (params) => (
-        <Avatar
-          src={params.value}
-          sx={{ width: 40, height: 40, bgcolor: 'primary.main' }}
-        >
-{params.row.name?.charAt(0).toUpperCase() + params.row.name.split(' ')[1]?.charAt(0).toUpperCase()}
-        </Avatar>
+        <UserAvatar name={params.row.name} profileImage={params.row.profileImage} />
       ),
     },
     {
@@ -148,19 +154,6 @@ const DoctorList = ({ user }) => {
       renderCell: (params) => `${params.value} years`,
     },
     {
-      field: 'rating',
-      headerName: 'Rating',
-      width: 150,
-      renderCell: (params) => (
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Rating value={params.value} precision={0.1} readOnly size="small" />
-          <Typography variant="body2" sx={{ ml: 1 }}>
-            ({params.value})
-          </Typography>
-        </Box>
-      ),
-    },
-    {
       field: 'status',
       headerName: 'Status',
       width: 120,
@@ -173,31 +166,17 @@ const DoctorList = ({ user }) => {
         />
       ),
     },
-    ...(user?.role === 'admin' ? [
-      {
-        field: 'password',
-        headerName: 'Password',
-        width: 120,
-        renderCell: (params) => <Chip label={params.value || '***'} size="small" color="info" variant="outlined" />,
-      },
-      {
-        field: 'passwordChangedAt',
-        headerName: 'Pwd Changed',
-        width: 140,
-        renderCell: (params) => params.value ? <Chip label={`Changed ${formatDate(params.value)}`} size="small" color="success" variant="outlined" /> : <Chip label="Original" size="small" color="default" variant="outlined" />,
-      },
-    ] : []),
     {
       field: 'consultationFee',
       headerName: 'Fee',
-      width: 100,
+      width: 120,
       renderCell: (params) => `$${params.value}`,
     },
     {
       field: 'actions',
       type: 'actions',
       headerName: 'Actions',
-      width: 180,
+      width: 150,
       getActions: (params) => {
         const actions = [
           <GridActionsCellItem
@@ -233,15 +212,30 @@ const DoctorList = ({ user }) => {
   ];
 
   return (
-    <Box>
-      <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+    <Box sx={{ width: '100%', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
+      <Box sx={{ mb: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, flexWrap: 'wrap', gap: 1.5 }}>
+        <Box sx={{ flex: '1 1 420px', minWidth: 0 }}>
+          <Typography variant="h4" sx={{ mb: 0.5, fontWeight: 700, fontSize: { xs: '1.65rem', sm: '2rem' } }}>Doctor Management</Typography>
+          <Typography variant="body2" color="text.secondary">Manage doctors, specializations, availability and professional information.</Typography>
+        </Box>
+        {user?.role === 'admin' && (
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={handleAddDoctor}
+            sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', sm: 'center' }, borderRadius: 2, background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', '&:hover': { background: 'linear-gradient(135deg, #4f46e5 0%, #db2777 100%)' } }}
+          >Add New Doctor</Button>
+        )}
+      </Box>
+
+      <Box sx={{ mb: 2, width: '100%', maxWidth: 420 }}>
         <TextField
           placeholder={user?.role === 'patient' ? 'Search my doctors...' : 'Search doctors...'}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           size="small"
           sx={{ 
-            minWidth: 300,
+            width: '100%',
             '& .MuiOutlinedInput-root': {
               borderRadius: 2,
               transition: 'all 0.2s',
@@ -266,71 +260,32 @@ const DoctorList = ({ user }) => {
             ),
           }}
         />
-        {user?.role === 'admin' && (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={handleAddDoctor}
-            sx={{
-              borderRadius: 2,
-              background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)',
-              boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
-              transition: 'all 0.2s',
-              '&:hover': {
-                background: 'linear-gradient(135deg, #4f46e5 0%, #db2777 100%)',
-                boxShadow: '0 6px 16px rgba(99, 102, 241, 0.4)',
-                transform: 'translateY(-2px)',
-              },
-            }}
-          >
-            Add New Doctor
-          </Button>
-        )}
       </Box>
 
       <Paper 
         sx={{ 
           width: '100%', 
-          overflow: 'hidden',
+          maxWidth: '100%',
+          minWidth: 0,
           borderRadius: 2,
           boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)',
         }}
       >
-        <DataGrid
-          rows={filteredDoctors}
-          columns={columns}
-          initialState={{
-            pagination: {
-              paginationModel: { pageSize: 10, page: 0 },
-            },
-            sorting: {
-              sortModel: [{ field: 'name', sort: 'asc' }],
-            },
-          }}
-          pageSizeOptions={[5, 10, 25]}
-          checkboxSelection
-          disableRowSelectionOnClick
-          autoHeight
-          sx={{
-            border: 0,
-            '& .MuiDataGrid-columnHeaders': {
-              bgcolor: 'action.hover',
-              '& .MuiDataGrid-columnHeaderTitle': {
-                fontWeight: 600,
-              },
-            },
-            '& .MuiDataGrid-row': {
-              transition: 'all 0.2s',
-              '&:hover': {
-                bgcolor: 'action.hover',
-              },
-            },
-            '& .MuiDataGrid-cell': {
-              borderBottom: 1,
-              borderColor: 'divider',
-            },
-          }}
-        />
+        <Box sx={{ width: '100%', maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden' }}>
+          <Box sx={{ minWidth: { xs: 900, lg: 0 } }}>
+            <DataGrid
+              rows={filteredDoctors}
+              columns={columns}
+              slots={{ noRowsOverlay: EmptyDoctors }}
+              initialState={{ pagination: { paginationModel: { pageSize: 10, page: 0 } }, sorting: { sortModel: [{ field: 'name', sort: 'asc' }] } }}
+              pageSizeOptions={[5, 10, 25]}
+              checkboxSelection
+              disableRowSelectionOnClick
+              autoHeight
+              sx={{ minHeight: 300, border: 0, '& .MuiDataGrid-columnHeaders': { bgcolor: 'action.hover', '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600 } }, '& .MuiDataGrid-row': { transition: 'all 0.2s', '&:hover': { bgcolor: 'action.hover' } }, '& .MuiDataGrid-cell': { borderBottom: 1, borderColor: 'divider', px: 1.5 } }}
+            />
+          </Box>
+        </Box>
       </Paper>
 
       <DoctorForm

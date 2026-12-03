@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   Container,
   Paper,
   Typography,
-  Avatar,
   Grid,
   Card,
   CardContent,
@@ -12,6 +11,8 @@ import {
   Button,
   Divider,
   Chip,
+  Alert,
+  CircularProgress,
 } from '@mui/material';
 import {
   Person,
@@ -23,9 +24,20 @@ import {
   Save,
   Cancel,
 } from '@mui/icons-material';
+import dataStore from '../../data/dataStore.jsx';
+import { validateName, validateEmail, validatePhone, validateDate, getLocalDateString } from '../../utils/validation.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
+import ProfilePhotoField from '../common/ProfilePhotoField.jsx';
 
 const Profile = ({ user }) => {
   const [isEditing, setIsEditing] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [profilePhoto, setProfilePhoto] = useState(null);
+  const [removeProfileImage, setRemoveProfileImage] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
     name: user?.name || '',
     email: user?.email || '',
@@ -34,15 +46,65 @@ const Profile = ({ user }) => {
     dateOfBirth: user?.dateOfBirth || '',
   });
 
+  useEffect(() => {
+    setFormData({
+      name: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+      address: user?.address || '',
+      dateOfBirth: user?.dateOfBirth || '',
+    });
+  }, [user]);
+
   const handleChange = (e) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value,
     });
+    if (errors[e.target.name]) setErrors((prev) => ({ ...prev, [e.target.name]: '' }));
   };
 
-  const handleSave = () => {
-    setIsEditing(false);
+  const handleSave = async () => {
+    const nextErrors = {};
+    const nameValidation = validateName(formData.name, 'Full Name');
+    if (!nameValidation.isValid) nextErrors.name = nameValidation.error;
+    const emailValidation = validateEmail(formData.email);
+    if (!emailValidation.isValid) nextErrors.email = emailValidation.error;
+    else if (dataStore.getAllUsers().some((existing) => existing.id !== user.id && existing.email?.toLowerCase() === String(formData.email).trim().toLowerCase())) nextErrors.email = 'This email is already registered';
+    if (formData.phone) {
+      const phoneValidation = validatePhone(formData.phone);
+      if (!phoneValidation.isValid) nextErrors.phone = phoneValidation.error;
+    }
+    if (formData.dateOfBirth) {
+      const dobValidation = validateDate(formData.dateOfBirth, 'Date of Birth', { notFuture: true });
+      if (!dobValidation.isValid) nextErrors.dateOfBirth = dobValidation.error;
+    }
+    if (String(formData.address || '').length > 255) nextErrors.address = 'Address cannot exceed 255 characters';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
+    setSaveError('');
+    setSaveSuccess('');
+    setSaving(true);
+    try {
+      await dataStore.updateAccount({
+        id: user.id,
+        name: formData.name.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phone: formData.phone.trim(),
+        dateOfBirth: formData.dateOfBirth,
+        address: formData.address.trim(),
+        profileImageFile: profilePhoto?.file || null,
+        removeProfileImage,
+      });
+      setIsEditing(false);
+      setProfilePhoto(null);
+      setRemoveProfileImage(false);
+      setSaveSuccess('Your profile was updated successfully.');
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -53,16 +115,18 @@ const Profile = ({ user }) => {
       address: user?.address || '',
       dateOfBirth: user?.dateOfBirth || '',
     });
+    setProfilePhoto(null);
+    setRemoveProfileImage(false);
+    setPhotoError('');
+    setSaveError('');
+    setSaveSuccess('');
     setIsEditing(false);
   };
 
-  const getInitials = (name) => {
-    if (!name) return 'U';
-    const parts = name.split(' ');
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    }
-    return name[0].toUpperCase();
+  const handleProfilePhotoChange = (photo, remove, error) => {
+    setProfilePhoto(photo);
+    setRemoveProfileImage(remove);
+    setPhotoError(error);
   };
 
   return (
@@ -96,20 +160,21 @@ const Profile = ({ user }) => {
               textAlign: 'center',
             }}
           >
-            <Avatar
-              sx={{
-                width: 120,
-                height: 120,
-                margin: '0 auto',
-                mb: 2,
-                background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)',
-                fontSize: '3rem',
-                fontWeight: 600,
-                boxShadow: '0 4px 16px rgba(99, 102, 241, 0.4)',
-              }}
-            >
-              {getInitials(user?.name)}
-            </Avatar>
+            {isEditing ? (
+              <ProfilePhotoField
+                value={profilePhoto?.preview || (removeProfileImage ? null : user?.profileImage)}
+                name={user?.name}
+                onChange={handleProfilePhotoChange}
+                error={photoError}
+              />
+            ) : (
+              <UserAvatar
+                name={user?.name}
+                profileImage={user?.profileImage}
+                size={120}
+                sx={{ mb: 2, fontSize: '3rem', boxShadow: '0 4px 16px rgba(99, 102, 241, 0.4)' }}
+              />
+            )}
             <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
               {user?.name || 'User Name'}
             </Typography>
@@ -171,6 +236,7 @@ const Profile = ({ user }) => {
                     variant="outlined"
                     startIcon={<Cancel />}
                     onClick={handleCancel}
+                    disabled={saving}
                     sx={{
                       borderRadius: 2,
                       fontWeight: 600,
@@ -181,8 +247,9 @@ const Profile = ({ user }) => {
                   </Button>
                   <Button
                     variant="contained"
-                    startIcon={<Save />}
+                    startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <Save />}
                     onClick={handleSave}
+                    disabled={saving}
                     sx={{
                       borderRadius: 2,
                       fontWeight: 600,
@@ -193,13 +260,15 @@ const Profile = ({ user }) => {
                       },
                     }}
                   >
-                    Save Changes
+                    {saving ? 'Saving...' : 'Save Changes'}
                   </Button>
                 </Box>
               )}
             </Box>
 
             <Divider sx={{ mb: 3 }} />
+            {saveError && <Alert severity="error" sx={{ mb: 2 }}>{saveError}</Alert>}
+            {saveSuccess && <Alert severity="success" sx={{ mb: 2 }}>{saveSuccess}</Alert>}
 
             <Grid container spacing={3}>
               <Grid item xs={12} sm={6}>
@@ -210,6 +279,9 @@ const Profile = ({ user }) => {
                   value={formData.name}
                   onChange={handleChange}
                   disabled={!isEditing}
+                  error={Boolean(errors.name)}
+                  helperText={errors.name}
+                  required
                   InputProps={{
                     startAdornment: <Person sx={{ mr: 1, color: 'text.secondary' }} />,
                   }}
@@ -228,6 +300,9 @@ const Profile = ({ user }) => {
                   value={formData.email}
                   onChange={handleChange}
                   disabled={!isEditing}
+                  error={Boolean(errors.email)}
+                  helperText={errors.email}
+                  required
                   InputProps={{
                     startAdornment: <Email sx={{ mr: 1, color: 'text.secondary' }} />,
                   }}
@@ -246,6 +321,8 @@ const Profile = ({ user }) => {
                   value={formData.phone}
                   onChange={handleChange}
                   disabled={!isEditing}
+                  error={Boolean(errors.phone)}
+                  helperText={errors.phone}
                   InputProps={{
                     startAdornment: <Phone sx={{ mr: 1, color: 'text.secondary' }} />,
                   }}
@@ -265,6 +342,9 @@ const Profile = ({ user }) => {
                   value={formData.dateOfBirth}
                   onChange={handleChange}
                   disabled={!isEditing}
+                  error={Boolean(errors.dateOfBirth)}
+                  helperText={errors.dateOfBirth}
+                  inputProps={{ max: getLocalDateString() }}
                   InputLabelProps={{
                     shrink: true,
                   }}
@@ -288,6 +368,9 @@ const Profile = ({ user }) => {
                   disabled={!isEditing}
                   multiline
                   rows={3}
+                  error={Boolean(errors.address)}
+                  helperText={errors.address || `${String(formData.address || '').length}/255 characters`}
+                  inputProps={{ maxLength: 255 }}
                   InputProps={{
                     startAdornment: <LocationOn sx={{ mr: 1, color: 'text.secondary', mt: 1 }} />,
                   }}

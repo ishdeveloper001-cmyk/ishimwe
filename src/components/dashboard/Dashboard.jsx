@@ -21,7 +21,7 @@ const Dashboard = () => {
       const patients = dataStore.getPatients();
       const appointments = dataStore.getAppointments();
       
-      const today = new Date().toISOString().split('T')[0];
+      const today = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
       const todayAppointments = appointments.filter((apt) => apt.date === today);
       
       setStats({ 
@@ -34,14 +34,14 @@ const Dashboard = () => {
       const daysBack = timeRange === 'week' ? 7 : timeRange === 'month' ? 30 : 90;
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - daysBack);
-      const startDateStr = startDate.toISOString().split('T')[0];
+      const startDateStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
       const filteredAppointments = appointments.filter(apt => apt.date >= startDateStr);
 
       const dailyAppointments = [];
       for (let i = daysBack - 1; i >= 0; i--) {
         const date = new Date();
         date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
         const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
         const dayAppointments = filteredAppointments.filter((apt) => apt.date === dateStr).length;
         dailyAppointments.push({ date: dayName, appointments: dayAppointments });

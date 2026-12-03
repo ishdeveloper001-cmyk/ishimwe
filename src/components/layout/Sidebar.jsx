@@ -22,6 +22,10 @@ import {
   ChevronRight,
   Person,
   Home,
+  MedicalServices,
+  Schedule,
+  MedicalInformation,
+  StarRate,
 } from '@mui/icons-material';
 
 const drawerWidth = 260;
@@ -36,8 +40,12 @@ const Sidebar = ({ open, onClose, collapsed, onToggleCollapse, user }) => {
   const menuItems = [
     { text: 'Dashboard', icon: <Home />, path: '/' },
     { text: 'Doctors', icon: <People />, path: '/doctors', roles: ['admin', 'patient'] },
-    { text: 'Patients', icon: <LocalHospital />, path: '/patients', roles: ['admin', 'doctor'] },
+    { text: 'Patients', icon: <LocalHospital />, path: '/patients', roles: ['admin'] },
     { text: 'Appointments', icon: <CalendarMonth />, path: '/appointments' },
+    { text: 'Specializations', icon: <MedicalServices />, path: '/specializations', roles: ['admin'] },
+    { text: 'Schedules', icon: <Schedule />, path: '/schedules', roles: ['admin', 'doctor'] },
+    { text: 'Consultations', icon: <MedicalInformation />, path: '/consultations', roles: ['admin', 'doctor', 'patient'] },
+    { text: 'Ratings', icon: <StarRate />, path: '/ratings' },
     { text: 'Analytics', icon: <BarChart />, path: '/analytics', roles: ['admin'] },
     { text: 'Profile', icon: <Person />, path: '/profile' },
   ];
@@ -57,8 +65,8 @@ const Sidebar = ({ open, onClose, collapsed, onToggleCollapse, user }) => {
   };
 
   const drawerContent = (
-    <Box sx={{ overflow: 'auto', pt: 1 }}>
-      <List>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 64px)', overflow: 'hidden', pt: 1 }}>
+      <List sx={{ flex: 1, overflowY: 'auto', px: 0.5 }}>
         {menuItems
           .filter((item) => !item.roles || item.roles.includes(user?.role))
           .map((item) => (
@@ -114,7 +122,7 @@ const Sidebar = ({ open, onClose, collapsed, onToggleCollapse, user }) => {
       </List>
       
       {!isMobile && (
-        <Box sx={{ mt: 'auto', p: 2 }}>
+        <Box sx={{ flexShrink: 0, p: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <ListItemButton
             onClick={onToggleCollapse}
             sx={{

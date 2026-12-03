@@ -27,9 +27,10 @@ export const validatePhone = (phone) => {
     return { isValid: false, error: 'Phone number is required' };
   }
 
-  const normalizedPhone = phone.trim().replace(/\s+/g, '');
-  if (!phoneRegex.test(normalizedPhone)) {
-    return { isValid: false, error: 'Phone number must start with 078, 079, 072 or 073' };
+  const normalizedPhone = phone.trim().replace(/[\s().-]+/g, '');
+  const internationalPhone = normalizedPhone.replace(/^0(7[28923][0-9]{7})$/, '$1');
+  if (!phoneRegex.test(internationalPhone)) {
+    return { isValid: false, error: 'Enter a valid Rwanda mobile number, e.g. 0781234567 or +250781234567' };
   }
 
   return { isValid: true, error: '' };
@@ -39,6 +40,74 @@ export const validatePhone = (phone) => {
 export const validateRequired = (value, fieldName) => {
   if (!value || value.toString().trim() === '') {
     return { isValid: false, error: `${fieldName} is required` };
+  }
+  return { isValid: true, error: '' };
+};
+
+export const validatePassword = (password, confirmPassword) => {
+  const value = String(password || '');
+  if (value.length < 10 || value.length > 200
+    || !/[a-z]/.test(value) || !/[A-Z]/.test(value)
+    || !/[0-9]/.test(value) || !/[^A-Za-z0-9]/.test(value)) {
+    return { isValid: false, error: 'Use 10–200 characters with uppercase, lowercase, a number, and a symbol.' };
+  }
+  if (confirmPassword !== undefined && value !== confirmPassword) {
+    return { isValid: false, error: 'Passwords do not match.' };
+  }
+  return { isValid: true, error: '' };
+};
+
+export const validateName = (value, fieldName = 'Name', minLength = 2) => {
+  const name = String(value || '').trim();
+  if (!name) return { isValid: false, error: `${fieldName} is required` };
+  if (name.length < minLength) return { isValid: false, error: `${fieldName} must contain at least ${minLength} characters` };
+  if (name.length > 150) return { isValid: false, error: `${fieldName} cannot exceed 150 characters` };
+  if (!/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(name)) {
+    return { isValid: false, error: 'Use letters, spaces, apostrophes, periods, or hyphens only' };
+  }
+  return { isValid: true, error: '' };
+};
+
+export const validateDate = (value, fieldName = 'Date', options = {}) => {
+  if (!value) return { isValid: false, error: `${fieldName} is required` };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return { isValid: false, error: `Enter a valid ${fieldName.toLowerCase()}` };
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(date.getTime())
+    || date.getFullYear() !== year
+    || date.getMonth() !== month - 1
+    || date.getDate() !== day
+  ) {
+    return { isValid: false, error: `Enter a valid ${fieldName.toLowerCase()}` };
+  }
+  if (options.notPast) {
+    const today = new Date();
+    const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    if (value < todayString) return { isValid: false, error: `${fieldName} cannot be in the past` };
+  }
+  if (options.notFuture) {
+    const today = new Date();
+    const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    if (value > todayString) return { isValid: false, error: `${fieldName} cannot be in the future` };
+  }
+  return { isValid: true, error: '' };
+};
+
+export const getLocalDateString = (date = new Date()) => {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+export const validateDateTime = (value, fieldName = 'Date and time', options = {}) => {
+  if (!value) return { isValid: false, error: `${fieldName} is required` };
+  const match = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  if (!match) return { isValid: false, error: `Enter a valid ${fieldName.toLowerCase()}` };
+  const dateValidation = validateDate(match[1], 'Date');
+  if (!dateValidation.isValid) return { isValid: false, error: `Enter a valid ${fieldName.toLowerCase()}` };
+  const selected = new Date(`${match[1]}T${match[2]}:${match[3]}:00`);
+  if (Number.isNaN(selected.getTime())) return { isValid: false, error: `Enter a valid ${fieldName.toLowerCase()}` };
+  if (options.notPast && selected.getTime() < Date.now()) {
+    return { isValid: false, error: `${fieldName} cannot be in the past` };
   }
   return { isValid: true, error: '' };
 };

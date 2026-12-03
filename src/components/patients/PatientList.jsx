@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Button, TextField, InputAdornment, Paper, Chip, Avatar, Typography } from '@mui/material';
+import { Box, Button, TextField, InputAdornment, Paper, Chip, Typography } from '@mui/material';
 import { DataGrid, GridActionsCellItem } from '@mui/x-data-grid';
 import { Add, Search, Edit, Delete, Visibility } from '@mui/icons-material';
 import dataStore from '../../data/dataStore.jsx';
 import PatientForm from './PatientForm.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import PatientViewModal from './PatientViewModal.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 
 const PatientList = ({ user }) => {
   const isDoctor = user?.role === 'doctor';
@@ -57,18 +58,15 @@ const PatientList = ({ user }) => {
   };
 
   const columns = [
-    { field: 'avatar', headerName: 'Patient', flex: 1, minWidth: 200, renderCell: (params) => (
+    { field: 'name', headerName: 'Patient', flex: 1, minWidth: 200, renderCell: (params) => (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        <Avatar sx={{ bgcolor: 'primary.main' }}>{params.row.name?.charAt(0)}</Avatar>
-        <Box><Typography variant="body2" sx={{ fontWeight: 600 }}>{params.row.name}</Typography><Typography variant="caption" color="text.secondary">{params.row.email}</Typography></Box>
+        <UserAvatar name={params.row.name} profileImage={params.row.profileImage} />
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>{params.row.name}</Typography>
       </Box>
     )},
     { field: 'phone', headerName: 'Phone', width: 140 },
     { field: 'gender', headerName: 'Gender', width: 100, renderCell: (params) => <Chip label={params.value} size="small" variant="outlined" /> },
     { field: 'age', headerName: 'Age', width: 80, renderCell: (params) => calculateAge(params.row.dateOfBirth) },
-    { field: 'dateOfBirth', headerName: 'Date of Birth', width: 130, renderCell: (params) => formatDate(params.value) },
-    { field: 'registrationDate', headerName: 'Registered', width: 130, renderCell: (params) => formatDate(params.value) },
-    ...(user?.role === 'admin' ? [{ field: 'password', headerName: 'Password', width: 120, renderCell: (params) => <Chip label={params.value || '***'} size="small" color="info" variant="outlined" /> }] : []),
     { field: 'medicalHistory', headerName: 'Medical Notes', flex: 1, minWidth: 150, renderCell: (params) => <Typography variant="body2" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{params.value || 'None'}</Typography> },
   { field: 'actions', type: 'actions', headerName: 'Actions', width: 140, getActions: (params) => {
       const actions = [];

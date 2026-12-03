@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Button, TextField, InputAdornment, Paper, Chip, Typography, CircularProgress, Tabs, Tab, Card, CardContent } from '@mui/material';
+import { Box, Button, TextField, InputAdornment, Paper, Chip, Typography, CircularProgress, Tabs, Tab, Card, CardContent, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import { DataGrid, GridActionsCellItem } from '@mui/x-data-grid';
-import { Add, Search, Visibility, Edit, Delete, CalendarToday, List, Download } from '@mui/icons-material';
+import { Add, Search, Visibility, Edit, Delete, CalendarToday, List, Download, Check, Close, Star } from '@mui/icons-material';
 import dataStore from '../../data/dataStore.jsx';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import AppointmentForm from './AppointmentForm.jsx';
+import AppointmentRatingDialog from './AppointmentRatingDialog.jsx';
 import AppointmentViewModal from './AppointmentViewModal.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 
@@ -18,6 +19,9 @@ const AppointmentList = ({ user }) => {
   const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [appointmentToDelete, setAppointmentToDelete] = useState(null);
+  const [appointmentToReject, setAppointmentToReject] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [appointmentToRate, setAppointmentToRate] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('list'); // 'list' or 'calendar'
   const [pageSize, setPageSize] = useState(10);
@@ -91,46 +95,98 @@ const AppointmentList = ({ user }) => {
   const getStatusLabel = (status) => {
     switch (status) {
       case 'pending': return 'Pending approval';
+      case 'confirmed': return 'Confirmed';
       case 'approved': return 'Approved';
       case 'scheduled': return 'Scheduled';
       case 'completed': return 'Completed';
+      case 'postponed': return 'Postponed';
+      case 'rejected': return 'Rejected';
+      case 'overdue': return 'Overdue';
       case 'cancelled': return 'Cancelled';
       default: return 'Unknown';
     }
   };
-  const getStatusColor = (status) => { switch (status) { case 'pending': return 'warning'; case 'approved': return 'success'; case 'scheduled': return 'info'; case 'completed': return 'success'; case 'cancelled': return 'error'; default: return 'default'; } };
+  const getStatusColor = (status) => { switch (status) { case 'pending': return 'warning'; case 'confirmed': return 'info'; case 'approved': return 'success'; case 'scheduled': return 'info'; case 'completed': return 'success'; case 'postponed': return 'warning'; case 'rejected': return 'error'; case 'overdue': return 'error'; case 'cancelled': return 'default'; default: return 'default'; } };
 
-  const handleApproveAppointment = (appointment) => {
-    dataStore.approveAppointment(appointment.id);
-    loadAppointments();
-    showNotification('Appointment approved successfully', 'success');
+  const handleAppointmentDecision = async (appointment, status, reason = '') => {
+    try {
+      await dataStore.decideAppointment(appointment.id, status, reason);
+      await loadAppointments();
+      setAppointmentToReject(null);
+      setRejectionReason('');
+      showNotification(`Appointment ${status} successfully`, 'success');
+    } catch (error) {
+      showNotification(error.message || 'Failed to update appointment', 'error');
+    }
+  };
+
+  const getAvailableStatusOptions = (appointment) => {
+    if (user?.role === 'doctor' && appointment.status === 'pending') {
+      return [{ value: 'approved', label: 'Approve appointment' }, { value: 'rejected', label: 'Reject appointment' }];
+    }
+    if (user?.role === 'patient' && appointment.status === 'approved') {
+      return [
+        { value: 'completed', label: 'Mark as completed' },
+        { value: 'cancelled', label: 'Cancel appointment' },
+      ];
+    }
+    if (user?.role === 'admin' && appointment.status === 'approved') {
+      return [{ value: 'cancelled', label: 'Cancel appointment' }];
+    }
+    return [];
   };
 
   const columns = [
     { field: 'date', headerName: 'Date', width: 140, renderCell: (params) => formatDate(params.value) },
     { field: 'time', headerName: 'Time', width: 100, renderCell: (params) => formatTime(params.value) },
-    { field: 'patientName', headerName: 'Patient', flex: 1, minWidth: 150 },
-    { field: 'doctorName', headerName: 'Doctor', flex: 1, minWidth: 150, renderCell: (params) => <Box><Typography variant="body2" sx={{ fontWeight: 600 }}>{params.value}</Typography><Typography variant="caption" color="text.secondary">{params.row.doctorSpecialization}</Typography></Box> },
-    { field: 'reason', headerName: 'Reason', flex: 1, minWidth: 180, renderCell: (params) => <Typography variant="body2" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{params.value}</Typography> },
-    { field: 'duration', headerName: 'Duration', width: 100, renderCell: (params) => `${params.value} min` },
+    ...(user?.role === 'patient' ? [] : [
+      { field: 'patientName', headerName: 'Patient', flex: 1, minWidth: 150 },
+      { field: 'doctorName', headerName: 'Doctor', flex: 1, minWidth: 150, renderCell: (params) => <Box><Typography variant="body2" sx={{ fontWeight: 600 }}>{params.value}</Typography><Typography variant="caption" color="text.secondary">{params.row.doctorSpecialization}</Typography></Box> },
+    ]),
     { field: 'status', headerName: 'Status', width: 150, renderCell: (params) => <Chip label={getStatusLabel(params.value)} size="small" color={getStatusColor(params.value)} variant="filled" /> },
-    { field: 'actions', type: 'actions', headerName: 'Actions', width: 220, getActions: (params) => {
+    { field: 'actions', type: 'actions', headerName: 'Actions', width: 280, getActions: (params) => {
       const actions = [
-        <GridActionsCellItem key="view" icon={<Visibility />} label="View" onClick={() => { setSelectedAppointment(params.row); setViewModalOpen(true); }} />,
+        <GridActionsCellItem key="view" icon={<Visibility />} label="View appointment" showInMenu onClick={() => { setSelectedAppointment(params.row); setViewModalOpen(true); }} />,
       ];
-      if (user?.role === 'doctor' && params.row.status === 'pending') {
+      const statusOptions = getAvailableStatusOptions(params.row);
+      actions.push(...statusOptions.map((option) => (
+        <GridActionsCellItem
+          key={`status-${option.value}`}
+          icon={['rejected', 'cancelled'].includes(option.value) ? <Close sx={{ color: 'error.main' }} /> : <Check sx={{ color: 'success.main' }} />}
+          label={option.label}
+          showInMenu
+          onClick={() => {
+            if (option.value === 'rejected') {
+              setAppointmentToReject(params.row);
+              setRejectionReason('');
+            } else {
+              handleAppointmentDecision(params.row, option.value);
+            }
+          }}
+        />
+      )));
+      const alreadyRated = dataStore.getRatings().some(
+        (rating) => rating.appointmentId === params.row.id && rating.ratedBy === user?.id
+      );
+      if (user?.role === 'patient' && params.row.status === 'completed' && !alreadyRated) {
         actions.push(
-          <GridActionsCellItem key="approve" icon={<CalendarToday />} label="Approve" onClick={() => handleApproveAppointment(params.row)} sx={{ color: 'success.main' }} />,
+          <GridActionsCellItem
+            key="rate"
+            icon={<Star sx={{ color: 'warning.main' }} />}
+            label="Rate doctor"
+            showInMenu
+            onClick={() => setAppointmentToRate(params.row)}
+          />
         );
       }
-      if (user?.role === 'admin' || user?.role === 'doctor') {
+      if (user?.role === 'admin' && params.row.status === 'pending') {
         actions.push(
-          <GridActionsCellItem key="edit" icon={<Edit />} label="Edit" onClick={() => { setSelectedAppointment(params.row); setFormOpen(true); }} />,
+          <GridActionsCellItem key="edit" icon={<Edit />} label="Edit appointment" showInMenu onClick={() => { setSelectedAppointment(params.row); setFormOpen(true); }} />,
         );
       }
-      if (user?.role === 'admin' || user?.role === 'patient') {
+      if ((user?.role === 'admin' || user?.role === 'patient') && !['approved', 'cancelled', 'completed'].includes(params.row.status)) {
         actions.push(
-          <GridActionsCellItem key="delete" icon={<Delete />} label="Delete" onClick={() => { setAppointmentToDelete(params.row); setDeleteDialogOpen(true); }} sx={{ color: 'error.main' }} />,
+          <GridActionsCellItem key="delete" icon={<Delete />} label="Cancel appointment" showInMenu onClick={() => { setAppointmentToDelete(params.row); setDeleteDialogOpen(true); }} sx={{ color: 'error.main' }} />,
         );
       }
       return actions;
@@ -329,6 +385,25 @@ const AppointmentList = ({ user }) => {
       </Paper>
       <AppointmentForm open={formOpen} onClose={() => { setFormOpen(false); setSelectedAppointment(null); }} onSave={() => { loadAppointments(); setFormOpen(false); setSelectedAppointment(null); showNotification(selectedAppointment ? 'Appointment updated successfully' : 'Appointment request created successfully', 'success'); }} appointment={selectedAppointment} onConflictError={(message) => showNotification(message, 'error')} user={user} />
       <AppointmentViewModal open={viewModalOpen} onClose={() => { setViewModalOpen(false); setSelectedAppointment(null); }} appointment={selectedAppointment} />
+      <AppointmentRatingDialog
+        appointment={appointmentToRate}
+        onClose={() => setAppointmentToRate(null)}
+        onSubmitted={async () => {
+          setAppointmentToRate(null);
+          await loadAppointments();
+          showNotification('Your rating was submitted successfully.', 'success');
+        }}
+      />
+      <Dialog open={Boolean(appointmentToReject)} onClose={() => setAppointmentToReject(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>Reject Appointment</DialogTitle>
+        <DialogContent>
+          <TextField autoFocus required fullWidth multiline minRows={2} inputProps={{ maxLength: 255 }} label="Reason for rejection" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} helperText={`${rejectionReason.length}/255 characters`} sx={{ mt: 1 }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAppointmentToReject(null)}>Cancel</Button>
+          <Button color="error" variant="contained" disabled={!rejectionReason.trim()} onClick={() => handleAppointmentDecision(appointmentToReject, 'rejected', rejectionReason.trim())}>Reject appointment</Button>
+        </DialogActions>
+      </Dialog>
       <ConfirmDialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} onConfirm={() => { if (appointmentToDelete) { dataStore.deleteAppointment(appointmentToDelete.id); loadAppointments(); setAppointmentToDelete(null); showNotification('Appointment cancelled successfully', 'success'); } }} title="Cancel Appointment" message={`Are you sure you want to cancel the appointment for ${appointmentToDelete?.patientName} on ${formatDate(appointmentToDelete?.date)} at ${formatTime(appointmentToDelete?.time)}?`} confirmText="Cancel Appointment" type="danger" />
     </Box>
   );

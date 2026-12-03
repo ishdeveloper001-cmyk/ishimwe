@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { Box, Toolbar, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, Toolbar, Typography } from '@mui/material';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { NotificationProvider } from './context/NotificationContext.jsx';
 import Header from './components/layout/Header.jsx';
@@ -13,22 +13,53 @@ import AppointmentList from './components/appointments/AppointmentList.jsx';
 import Analytics from './components/analytics/Analytics.jsx';
 import Profile from './components/profile/Profile.jsx';
 import Settings from './components/settings/Settings.jsx';
+import SpecializationPage from './components/specializations/SpecializationPage.jsx';
+import SchedulePage from './components/schedules/SchedulePage.jsx';
+import ConsultationPage from './components/consultations/ConsultationPage.jsx';
+import RatingPage from './components/ratings/RatingPage.jsx';
 import { LocalHospital } from '@mui/icons-material';
+import dataStore from './data/dataStore.jsx';
 
 const drawerWidth = 260;
 const collapsedWidth = 72;
 
 function App() {
+  const [, refreshData] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshData((value) => value + 1);
+    const updateUser = (event) => setUser((current) => current ? { ...current, ...event.detail } : current);
+    window.addEventListener('clinic-data-ready', refresh);
+    window.addEventListener('clinic-user-updated', updateUser);
+    return () => {
+      window.removeEventListener('clinic-data-ready', refresh);
+      window.removeEventListener('clinic-user-updated', updateUser);
+    };
+  }, []);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionError, setSessionError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('clinic-user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    dataStore.getCurrentUser()
+      .then((currentUser) => {
+        if (active && currentUser) {
+          setUser(currentUser);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          console.error('Unable to restore the current session:', error.message);
+          setSessionError('Your session could not be restored. Please sign in again.');
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   const handleSidebarToggle = () => {
     setSidebarOpen(!sidebarOpen);
@@ -43,20 +74,30 @@ function App() {
   };
 
   const handleLogin = (userData) => {
+    setSessionError('');
     setUser(userData);
-    localStorage.setItem('clinic-user', JSON.stringify(userData));
   };
 
   const handleLogout = () => {
+    dataStore.logout().catch(console.error);
     setUser(null);
-    localStorage.removeItem('clinic-user');
-    localStorage.removeItem('clinic-credentials');
     // Redirect to login implicitly via !user check
   };
+
+  if (checkingSession) {
+    return (
+      <ThemeProvider>
+        <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <CircularProgress />
+        </Box>
+      </ThemeProvider>
+    );
+  }
 
   if (!user) {
     return (
       <ThemeProvider>
+        {sessionError && <Alert severity="warning" sx={{ position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 1 }}>{sessionError}</Alert>}
         <Login onLogin={handleLogin} />
       </ThemeProvider>
     );
@@ -66,7 +107,7 @@ function App() {
     <ThemeProvider>
       <NotificationProvider>
         <Router>
-          <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+          <Box sx={{ display: 'flex', width: '100%', maxWidth: '100vw', minHeight: '100vh', boxSizing: 'border-box' }}>
             <Header onMenuClick={handleSidebarToggle} onLogout={handleLogout} user={user} />
             <Sidebar
               open={sidebarOpen}
@@ -78,25 +119,27 @@ function App() {
             <Box
               component="main"
               sx={{
-                flexGrow: 1,
-                p: 3,
-                pb: '140px', // Extra for fixed footer (~64px + padding)
-                ml: { md: `${collapsedWidth}px` },
-                transition: 'margin-left 225ms cubic-bezier(0.4, 0, 0.6, 1) 0ms',
-                marginLeft: sidebarCollapsed ? `${collapsedWidth}px` : `${drawerWidth}px`,
+                flex: '1 1 auto',
+                minWidth: 0,
+                width: 'auto',
+                maxWidth: '100%',
+                boxSizing: 'border-box',
+                p: { xs: 2, sm: 2.5, md: 3 },
+                pb: { xs: 14, md: 12 },
                 bgcolor: 'background.default',
                 minHeight: '100vh',
-                '@media (max-width: 899px)': {
-                  ml: 0,
-                },
               }}
             >
               <Toolbar />
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 {['admin', 'patient'].includes(user.role) && <Route path="/doctors" element={<DoctorList user={user} />} />}
-                {['admin', 'doctor'].includes(user.role) && <Route path="/patients" element={<PatientList user={user} />} />}
+                {user.role === 'admin' && <Route path="/patients" element={<PatientList user={user} />} />}
                 <Route path="/appointments" element={<AppointmentList user={user} />} />
+                {user.role === 'admin' && <Route path="/specializations" element={<SpecializationPage />} />}
+                {['admin', 'doctor'].includes(user.role) && <Route path="/schedules" element={<SchedulePage user={user} />} />}
+                {['admin', 'doctor', 'patient'].includes(user.role) && <Route path="/consultations" element={<ConsultationPage user={user} />} />}
+                <Route path="/ratings" element={<RatingPage user={user} />} />
                 {user.role === 'admin' && <Route path="/analytics" element={<Analytics />} />}
                 <Route path="/profile" element={<Profile user={user} />} />
                 <Route path="/settings" element={<Settings user={user} onLogout={handleLogout} />} />

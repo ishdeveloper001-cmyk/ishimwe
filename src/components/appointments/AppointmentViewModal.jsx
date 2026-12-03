@@ -1,9 +1,10 @@
 import React from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Chip, Divider, Grid, Avatar,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Chip, Divider, Grid,
 } from '@mui/material';
-import { CalendarMonth, Person, LocalHospital, AccessTime, Notes } from '@mui/icons-material';
+import { CalendarMonth, AccessTime, Notes } from '@mui/icons-material';
 import dataStore from '../../data/dataStore.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 
 const AppointmentViewModal = ({ open, onClose, appointment }) => {
   if (!appointment) return null;
@@ -62,9 +63,7 @@ const AppointmentViewModal = ({ open, onClose, appointment }) => {
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Avatar sx={{ background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)', width: 44, height: 44 }}>
-                  <Person />
-                </Avatar>
+                <UserAvatar name={patient?.name} profileImage={patient?.profileImage} />
                 <Box>
                   <Typography variant="caption" color="text.secondary">Patient</Typography>
                   <Typography variant="body1" fontWeight={600}>{patient?.name || 'Unknown'}</Typography>
@@ -74,9 +73,7 @@ const AppointmentViewModal = ({ open, onClose, appointment }) => {
             </Grid>
             <Grid item xs={12} md={6}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Avatar sx={{ background: 'linear-gradient(135deg, #14b8a6 0%, #6366f1 100%)', width: 44, height: 44 }}>
-                  <LocalHospital />
-                </Avatar>
+                <UserAvatar name={doctor?.name} profileImage={doctor?.profileImage} />
                 <Box>
                   <Typography variant="caption" color="text.secondary">Doctor</Typography>
                   <Typography variant="body1" fontWeight={600}>{doctor?.name || 'Unknown'}</Typography>

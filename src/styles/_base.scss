@@ -17,11 +17,17 @@ body {
   background-color: $light-bg-secondary;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  min-width: 320px;
   
   .dark-mode & {
     color: $dark-text-primary;
     background-color: $dark-bg-secondary;
   }
+}
+
+#root {
+  width: 100%;
+  min-width: 0;
 }
 
 // Typography

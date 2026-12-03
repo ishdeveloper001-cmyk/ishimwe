@@ -7,11 +7,11 @@ import {
   Button,
   Box,
   Typography,
-  Avatar,
   Divider,
   Chip,
 } from '@mui/material';
 import dataStore from '../../data/dataStore.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 
 const PatientViewModal = ({ open, onClose, patientId, user }) => {
   const patient = dataStore.getPatientById(patientId);
@@ -55,19 +55,12 @@ const PatientViewModal = ({ open, onClose, patientId, user }) => {
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 4, alignItems: 'flex-start' }}>
           {/* Profile Section */}
           <Box sx={{ flex: 1, textAlign: 'center' }}>
-            <Avatar 
-              sx={{ 
-                width: 100, 
-                height: 100, 
-                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                fontSize: '2.5rem',
-                mx: 'auto',
-                fontWeight: 600,
-                boxShadow: '0 4px 16px rgba(16, 185, 129, 0.4)',
-              }}
-            >
-              {patient.name.split(' ').map(n => n[0]).join('').toUpperCase()}
-            </Avatar>
+            <UserAvatar
+              name={patient.name}
+              profileImage={patient.profileImage}
+              size={100}
+              sx={{ fontSize: '2.5rem', mx: 'auto', boxShadow: '0 4px 16px rgba(16, 185, 129, 0.4)' }}
+            />
             <Typography variant="h6" sx={{ mt: 2, fontWeight: 700, color: 'text.primary' }}>
               {patient.name}
             </Typography>

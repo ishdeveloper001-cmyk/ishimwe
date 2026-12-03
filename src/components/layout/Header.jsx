@@ -8,7 +8,6 @@ import {
   Switch,
   FormControlLabel,
   Badge,
-  Avatar,
   Menu,
   MenuItem,
   Divider,
@@ -28,6 +27,7 @@ import {
 import { useThemeMode } from '../../context/ThemeContext.jsx';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import dataStore from '../../data/dataStore.jsx';
+import UserAvatar from '../common/UserAvatar.jsx';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 const Header = ({ onMenuClick, onLogout, user }) => {
@@ -147,15 +147,6 @@ const Header = ({ onMenuClick, onLogout, user }) => {
   React.useEffect(() => {
     setNotifications(buildNotifications());
   }, [buildNotifications]);
-
-  const getInitials = (name) => {
-    if (!name) return 'U';
-    const parts = name.split(' ');
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    }
-    return name[0].toUpperCase();
-  };
 
   const getPageTitle = () => {
     const path = location.pathname;
@@ -348,17 +339,13 @@ const Header = ({ onMenuClick, onLogout, user }) => {
               },
             }}
           >
-            <Avatar 
+            <UserAvatar
+              name={user?.name}
+              profileImage={user?.profileImage}
               sx={{ 
-                width: 40, 
-                height: 40, 
-                background: 'linear-gradient(135deg, #6366f1 0%, #ec4899 100%)',
                 fontSize: '0.875rem',
-                fontWeight: 600,
               }}
-            >
-              {getInitials(user?.name)}
-            </Avatar>
+            />
           </IconButton>
         </Box>
 
@@ -374,13 +361,16 @@ const Header = ({ onMenuClick, onLogout, user }) => {
           transformOrigin={{ horizontal: 'right', vertical: 'top' }}
           anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
         >
-          <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
-            <Typography variant="subtitle2" fontWeight={700}>
-              {user?.name || 'User'}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              {user?.role?.charAt(0).toUpperCase() + user?.role?.slice(1)}
-            </Typography>
+          <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1.25 }}>
+            <UserAvatar name={user?.name} profileImage={user?.profileImage} size={36} />
+            <Box>
+              <Typography variant="subtitle2" fontWeight={700}>
+                {user?.name || 'User'}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {user?.role?.charAt(0).toUpperCase() + user?.role?.slice(1)}
+              </Typography>
+            </Box>
           </Box>
           <MenuItem onClick={() => navigate('/profile')}>
             <ListItemIcon>

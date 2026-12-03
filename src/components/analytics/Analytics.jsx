@@ -1,26 +1,35 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Box, Grid, Card, CardContent, Typography, Select, MenuItem, FormControl, InputLabel } from '@mui/material';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Area, AreaChart, Legend, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
-import dataStore from '../../data/dataStore.jsx';
+import dataStore, { apiRequest } from '../../data/dataStore.jsx';
 
 const Analytics = () => {
   const [timeRange, setTimeRange] = useState('30');
   const [chartsData, setChartsData] = useState({ appointmentTrend: [], patientVisitFrequency: [], monthlyRevenue: [], departmentWorkload: [], peakHours: [], specializationDemand: [] });
 
-  const loadAnalyticsData = useCallback(() => {
+  const loadAnalyticsData = useCallback(async () => {
+    let backendData = null;
+    try {
+      backendData = await apiRequest('analytics');
+    } catch (error) {
+      console.error('Failed to load backend analytics:', error.message);
+    }
     const appointments = dataStore.getAppointments();
     const doctors = dataStore.getDoctors();
 
     const days = parseInt(timeRange);
     const appointmentTrend = [];
-    for (let i = days - 1; i >= 0; i--) { const date = new Date(); date.setDate(date.getDate() - i); const dateStr = date.toISOString().split('T')[0]; const dayAppointments = appointments.filter((apt) => apt.date === dateStr); appointmentTrend.push({ date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), appointments: dayAppointments.length, completed: dayAppointments.filter((apt) => apt.status === 'completed').length, cancelled: dayAppointments.filter((apt) => apt.status === 'cancelled').length }); }
+    for (let i = days - 1; i >= 0; i--) { const date = new Date(); date.setDate(date.getDate() - i); const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; const dayAppointments = appointments.filter((apt) => apt.date === dateStr); appointmentTrend.push({ date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), appointments: dayAppointments.length, completed: dayAppointments.filter((apt) => apt.status === 'completed').length, cancelled: dayAppointments.filter((apt) => apt.status === 'cancelled').length }); }
     setChartsData((prev) => ({ ...prev, appointmentTrend }));
 
     const patientVisitCounts = {}; appointments.forEach((apt) => { if (!patientVisitCounts[apt.patientId]) { const patient = dataStore.getPatientById(apt.patientId); patientVisitCounts[apt.patientId] = { name: patient?.name || 'Unknown', visits: 0 }; } patientVisitCounts[apt.patientId].visits++; });
     const visitFrequencyData = Object.values(patientVisitCounts).sort((a, b) => b.visits - a.visits).slice(0, 10);
     setChartsData((prev) => ({ ...prev, patientVisitFrequency: visitFrequencyData }));
 
-    const monthlyRevenue = [{ month: 'Jan', revenue: 12500 }, { month: 'Feb', revenue: 15800 }, { month: 'Mar', revenue: 14200 }, { month: 'Apr', revenue: 18900 }, { month: 'May', revenue: 21000 }, { month: 'Jun', revenue: 19500 }];
+    const monthlyRevenue = backendData?.appointmentsByMonth?.map((item) => ({
+      month: item.month,
+      revenue: Number(item.appointments),
+    })) || [{ month: 'No data', revenue: 0 }];
     setChartsData((prev) => ({ ...prev, monthlyRevenue }));
 
     const deptCounts = {}; appointments.forEach((apt) => { const doctor = doctors.find((d) => d.id === apt.doctorId); if (doctor) deptCounts[doctor.specialization] = (deptCounts[doctor.specialization] || 0) + 1; });
