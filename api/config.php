@@ -6,7 +6,7 @@ return [
     'port' => getenv('CLINIC_DB_PORT') ?: '3306',
     'name' => getenv('CLINIC_DB_NAME') ?: 'clinic_management',
     'user' => getenv('CLINIC_DB_USER') ?: 'root',
-    'password' => getenv('CLINIC_DB_PASSWORD') ?: '1234',
+    'password' => getenv('CLINIC_DB_PASSWORD') ?: '',
     'mail_from' => getenv('CLINIC_MAIL_FROM') ?: 'ishdeveloper001@gmail.com',
     'mail_host' => getenv('CLINIC_MAIL_HOST') ?: 'smtp.gmail.com',
     'mail_port' => (int)(getenv('CLINIC_MAIL_PORT') ?: '587'),
