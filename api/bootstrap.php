@@ -104,7 +104,7 @@ function currentUser(bool $required = true): ?array
         return null;
     }
     $s = db()->prepare(
-        'SELECT u.id,u.role,u.name,u.email,u.phone,u.profile_image,d.profile_image AS doctor_profile_image,u.is_active,p.date_of_birth,p.address
+        'SELECT u.id,u.role,u.name,u.email,u.phone,u.profile_image,d.profile_image AS doctor_profile_image,u.is_active,u.date_of_birth,p.address
          FROM users u LEFT JOIN patient_profiles p ON p.user_id=u.id LEFT JOIN doctor_profiles d ON d.user_id=u.id
          WHERE u.id=? LIMIT 1'
     );
@@ -174,7 +174,7 @@ function allData(): array
     $pdo = db();
     $user = currentUser(false);
     $doctors = $pdo->query(
-        'SELECT u.id,u.name,u.email,u.phone,u.profile_image AS user_profile_image,u.is_active,u.created_at,d.specialization,d.specialization_id,d.experience,d.rating,d.consultation_fee,d.status,d.education,d.work_history,d.profile_image,d.license_number,d.qualifications,d.bio,d.consultation_duration,d.working_start,d.working_end,d.is_active AS profile_active
+        'SELECT u.id,u.name,u.email,u.phone,u.date_of_birth,u.profile_image AS user_profile_image,u.is_active,u.created_at,d.specialization,d.specialization_id,d.experience,d.rating,d.consultation_fee,d.status,d.education,d.work_history,d.profile_image,d.license_number,d.qualifications,d.bio,d.consultation_duration,d.working_start,d.working_end,d.is_active AS profile_active
          FROM users u JOIN doctor_profiles d ON d.user_id=u.id WHERE u.is_active=1 AND d.is_active=1 ORDER BY u.name'
     )->fetchAll();
     $availability = [];
@@ -187,12 +187,13 @@ function allData(): array
         $d['workingHours'] = ['start' => $d['working_start'], 'end' => $d['working_end']];
         $d['consultationFee'] = (float)$d['consultation_fee'];
         $d['profileImage'] = $d['user_profile_image'] ?: $d['profile_image'];
+        $d['dateOfBirth'] = $d['date_of_birth'];
         $d['consultationDuration'] = (int)$d['consultation_duration'];
         $d['isActive'] = (bool)$d['profile_active'];
         $d['specializationId'] = $d['specialization_id'];
         $d['workHistory'] = $d['work_history'];
         $d['licenseNumber'] = $d['license_number'];
-        unset($d['profile_active'], $d['user_profile_image']);
+        unset($d['profile_active'], $d['user_profile_image'], $d['date_of_birth']);
     }
     unset($d);
 
@@ -208,14 +209,14 @@ function allData(): array
 
     if ($user && $user['role'] === 'admin') {
         $patients = $pdo->query(
-            'SELECT u.id,u.name,u.email,u.phone,u.profile_image AS profileImage,u.created_at,p.date_of_birth,p.gender,p.address,p.emergency_contact,p.medical_history,p.registration_date,p.is_active
+            'SELECT u.id,u.name,u.email,u.phone,u.date_of_birth,p.date_of_birth AS patient_date_of_birth,u.profile_image AS profileImage,u.created_at,p.gender,p.address,p.emergency_contact,p.medical_history,p.registration_date,p.is_active
              FROM users u JOIN patient_profiles p ON p.user_id=u.id WHERE u.is_active=1 ORDER BY u.name'
         )->fetchAll();
         foreach ($patients as &$p) {
-            $p['role'] = 'patient'; $p['dateOfBirth'] = $p['date_of_birth'];
+            $p['role'] = 'patient'; $p['dateOfBirth'] = $p['date_of_birth'] ?: $p['patient_date_of_birth'];
             $p['registrationDate'] = $p['registration_date']; $p['medicalHistory'] = $p['medical_history'];
             $p['emergencyContact'] = $p['emergency_contact']; $p['isActive'] = (bool)$p['is_active'];
-            unset($p['date_of_birth'], $p['registration_date'], $p['medical_history'], $p['emergency_contact'], $p['is_active']);
+            unset($p['date_of_birth'], $p['patient_date_of_birth'], $p['registration_date'], $p['medical_history'], $p['emergency_contact'], $p['is_active']);
         }
         unset($p);
         $appointments = $pdo->query(
