@@ -355,9 +355,17 @@ function savePerson(PDO $pdo, array $data, string $entity, string $operation, ?a
             if ($address !== null && mb_strlen((string)$address) > 255) fail('Address cannot exceed 255 characters.');
             if ($emergencyContact !== null && mb_strlen((string)$emergencyContact) > 150) fail('Emergency contact cannot exceed 150 characters.');
             if ($medicalHistory !== null && mb_strlen((string)$medicalHistory) > 2000) fail('Medical history cannot exceed 2,000 characters.');
-            $s = $pdo->prepare('INSERT INTO patient_profiles (user_id,date_of_birth,gender,address,emergency_contact,medical_history,registration_date) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE date_of_birth=VALUES(date_of_birth),gender=VALUES(gender),address=VALUES(address),emergency_contact=VALUES(emergency_contact),medical_history=VALUES(medical_history)');
+            $dateOfBirthUpdate = $operation === 'create' || array_key_exists('dateOfBirth', $data)
+                ? 'date_of_birth=VALUES(date_of_birth),'
+                : '';
+            $s = $pdo->prepare(
+                'INSERT INTO patient_profiles (user_id,date_of_birth,gender,address,emergency_contact,medical_history,registration_date)
+                 VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ' . $dateOfBirthUpdate . 'gender=VALUES(gender),address=VALUES(address),emergency_contact=VALUES(emergency_contact),medical_history=VALUES(medical_history)'
+            );
             $s->execute([$id,$dob,$data['gender']??null,$data['address']??null,$data['emergencyContact']??null,$data['medicalHistory']??null,$data['registrationDate']??date('Y-m-d')]);
-            $pdo->prepare('UPDATE users SET date_of_birth=? WHERE id=?')->execute([$dob,$id]);
+            if ($operation === 'create' || array_key_exists('dateOfBirth', $data)) {
+                $pdo->prepare('UPDATE users SET date_of_birth=? WHERE id=?')->execute([$dob,$id]);
+            }
         }
         if ($hasProfileImageUpload) {
             $newProfileImage = storeProfileImageUpload();

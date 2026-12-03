@@ -174,7 +174,7 @@ function allData(): array
     $pdo = db();
     $user = currentUser(false);
     $doctors = $pdo->query(
-        'SELECT u.id,u.name,u.email,u.phone,u.date_of_birth,u.profile_image AS user_profile_image,u.is_active,u.created_at,d.specialization,d.specialization_id,d.experience,d.rating,d.consultation_fee,d.status,d.education,d.work_history,d.profile_image,d.license_number,d.qualifications,d.bio,d.consultation_duration,d.working_start,d.working_end,d.is_active AS profile_active
+        'SELECT u.id,u.name,u.email,u.phone,u.profile_image AS user_profile_image,u.is_active,u.created_at,d.specialization,d.specialization_id,d.experience,d.rating,d.consultation_fee,d.status,d.education,d.work_history,d.profile_image,d.license_number,d.qualifications,d.bio,d.consultation_duration,d.working_start,d.working_end,d.is_active AS profile_active
          FROM users u JOIN doctor_profiles d ON d.user_id=u.id WHERE u.is_active=1 AND d.is_active=1 ORDER BY u.name'
     )->fetchAll();
     $availability = [];
@@ -187,13 +187,12 @@ function allData(): array
         $d['workingHours'] = ['start' => $d['working_start'], 'end' => $d['working_end']];
         $d['consultationFee'] = (float)$d['consultation_fee'];
         $d['profileImage'] = $d['user_profile_image'] ?: $d['profile_image'];
-        $d['dateOfBirth'] = $d['date_of_birth'];
         $d['consultationDuration'] = (int)$d['consultation_duration'];
         $d['isActive'] = (bool)$d['profile_active'];
         $d['specializationId'] = $d['specialization_id'];
         $d['workHistory'] = $d['work_history'];
         $d['licenseNumber'] = $d['license_number'];
-        unset($d['profile_active'], $d['user_profile_image'], $d['date_of_birth']);
+        unset($d['profile_active'], $d['user_profile_image']);
     }
     unset($d);
 
