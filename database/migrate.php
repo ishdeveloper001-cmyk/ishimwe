@@ -47,17 +47,59 @@ $columns = [
     ],
 ];
 
-$passwordResetTable = <<<'SQL'
+$usersTable = $pdo->query(
+    "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users'"
+)->fetchColumn();
+if ($usersTable === false) {
+    throw new RuntimeException('The users table is missing. Import database/schema.sql before running migrations.');
+}
+if (strtoupper((string)$usersTable) !== 'INNODB') {
+    $pdo->exec('ALTER TABLE users ENGINE=InnoDB');
+    echo "Converted users table to InnoDB\n";
+}
+
+$userId = $pdo->query(
+    "SELECT COLUMN_TYPE,CHARACTER_SET_NAME,COLLATION_NAME
+     FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='id'"
+)->fetch(PDO::FETCH_ASSOC);
+if (!$userId || !preg_match('/^(?:char|varchar)\(\d+\)$/i', (string)$userId['COLUMN_TYPE'])) {
+    throw new RuntimeException('The users.id column must be CHAR or VARCHAR. Check the imported database schema.');
+}
+$userIdIndex = $pdo->query(
+    "SELECT COUNT(*) FROM (
+         SELECT INDEX_NAME
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND NON_UNIQUE=0
+         GROUP BY INDEX_NAME
+         HAVING COUNT(*)=1 AND MAX(COLUMN_NAME)='id'
+     ) AS unique_user_id_indexes"
+)->fetchColumn();
+if (!(int)$userIdIndex) {
+    throw new RuntimeException('The users.id column must have a unique index before password reset tokens can be created.');
+}
+$userIdDefinition = strtolower((string)$userId['COLUMN_TYPE']);
+foreach (['CHARACTER_SET_NAME' => 'CHARACTER SET', 'COLLATION_NAME' => 'COLLATE'] as $key => $clause) {
+    $value = $userId[$key];
+    if ($value !== null) {
+        if (!preg_match('/^[a-zA-Z0-9_]+$/', (string)$value)) {
+            throw new RuntimeException("Unsupported users.id $key value.");
+        }
+        $userIdDefinition .= " $clause $value";
+    }
+}
+
+$passwordResetTable = sprintf(<<<'SQL'
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     token_hash CHAR(64) PRIMARY KEY,
-    user_id CHAR(32) NOT NULL,
+    user_id %s NOT NULL,
     expires_at DATETIME NOT NULL,
     used_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     INDEX idx_password_reset_user (user_id,expires_at)
 ) ENGINE=InnoDB
-SQL;
+SQL, $userIdDefinition);
 $pdo->exec($passwordResetTable);
 echo "Password reset token table ready\n";
 
