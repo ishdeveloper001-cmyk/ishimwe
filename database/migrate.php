@@ -127,6 +127,74 @@ foreach ($columns as $table => $definitions) {
     }
 }
 
+$pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS medical_reports (
+    id CHAR(32) PRIMARY KEY,
+    appointment_id CHAR(32) NOT NULL UNIQUE,
+    patient_id CHAR(32) NOT NULL,
+    doctor_id CHAR(32) NOT NULL,
+    examination_date DATE NOT NULL,
+    findings TEXT NULL,
+    diagnosis TEXT NULL,
+    laboratory_results TEXT NULL,
+    treatment TEXT NULL,
+    prescription TEXT NULL,
+    recommendations TEXT NULL,
+    status ENUM('draft','pending_review','rejected','approved','published') NOT NULL DEFAULT 'draft',
+    admin_feedback TEXT NULL,
+    submitted_at DATETIME NULL,
+    approved_by CHAR(32) NULL,
+    approved_at DATETIME NULL,
+    published_by CHAR(32) NULL,
+    published_at DATETIME NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (appointment_id) REFERENCES appointments(id),
+    FOREIGN KEY (patient_id) REFERENCES patient_profiles(user_id),
+    FOREIGN KEY (doctor_id) REFERENCES doctor_profiles(user_id),
+    FOREIGN KEY (approved_by) REFERENCES users(id),
+    FOREIGN KEY (published_by) REFERENCES users(id),
+    INDEX idx_medical_reports_doctor_status (doctor_id,status),
+    INDEX idx_medical_reports_patient_status (patient_id,status)
+) ENGINE=InnoDB
+SQL);
+$pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS medical_report_revisions (
+    id CHAR(32) PRIMARY KEY,
+    report_id CHAR(32) NOT NULL,
+    revision_number INT UNSIGNED NOT NULL,
+    examination_date DATE NOT NULL,
+    findings TEXT NULL,
+    diagnosis TEXT NULL,
+    laboratory_results TEXT NULL,
+    treatment TEXT NULL,
+    prescription TEXT NULL,
+    recommendations TEXT NULL,
+    saved_by CHAR(32) NOT NULL,
+    saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_medical_report_revision (report_id,revision_number),
+    FOREIGN KEY (report_id) REFERENCES medical_reports(id),
+    FOREIGN KEY (saved_by) REFERENCES users(id),
+    INDEX idx_medical_report_revisions_report (report_id,saved_at)
+) ENGINE=InnoDB
+SQL);
+$pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS medical_report_audit (
+    id CHAR(32) PRIMARY KEY,
+    report_id CHAR(32) NOT NULL,
+    previous_status VARCHAR(24) NULL,
+    new_status VARCHAR(24) NOT NULL,
+    action VARCHAR(32) NOT NULL,
+    performed_by CHAR(32) NOT NULL,
+    performed_role ENUM('admin','doctor') NOT NULL,
+    feedback TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (report_id) REFERENCES medical_reports(id),
+    FOREIGN KEY (performed_by) REFERENCES users(id),
+    INDEX idx_medical_report_audit_report (report_id,created_at)
+) ENGINE=InnoDB
+SQL);
+
 $pdo->exec(
     'UPDATE users u JOIN patient_profiles p ON p.user_id=u.id
      SET u.date_of_birth=p.date_of_birth

@@ -16,6 +16,7 @@ import Settings from './components/settings/Settings.jsx';
 import SpecializationPage from './components/specializations/SpecializationPage.jsx';
 import SchedulePage from './components/schedules/SchedulePage.jsx';
 import ConsultationPage from './components/consultations/ConsultationPage.jsx';
+import MedicalResultsPage from './components/medical-results/MedicalResultsPage.jsx';
 import RatingPage from './components/ratings/RatingPage.jsx';
 import { LocalHospital } from '@mui/icons-material';
 import dataStore from './data/dataStore.jsx';
@@ -139,6 +140,7 @@ function App() {
                 {user.role === 'admin' && <Route path="/specializations" element={<SpecializationPage />} />}
                 {['admin', 'doctor'].includes(user.role) && <Route path="/schedules" element={<SchedulePage user={user} />} />}
                 {['admin', 'doctor', 'patient'].includes(user.role) && <Route path="/consultations" element={<ConsultationPage user={user} />} />}
+                {['admin', 'doctor', 'patient'].includes(user.role) && <Route path="/medical-results" element={<MedicalResultsPage user={user} />} />}
                 <Route path="/ratings" element={<RatingPage user={user} />} />
                 {user.role === 'admin' && <Route path="/analytics" element={<Analytics />} />}
                 <Route path="/profile" element={<Profile user={user} />} />

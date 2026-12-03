@@ -25,6 +25,7 @@ import {
   MedicalServices,
   Schedule,
   MedicalInformation,
+  Assignment,
   StarRate,
 } from '@mui/icons-material';
 
@@ -45,6 +46,12 @@ const Sidebar = ({ open, onClose, collapsed, onToggleCollapse, user }) => {
     { text: 'Specializations', icon: <MedicalServices />, path: '/specializations', roles: ['admin'] },
     { text: 'Schedules', icon: <Schedule />, path: '/schedules', roles: ['admin', 'doctor'] },
     { text: 'Consultations', icon: <MedicalInformation />, path: '/consultations', roles: ['admin', 'doctor', 'patient'] },
+    {
+      text: user?.role === 'admin' ? 'Medical Results Review' : user?.role === 'patient' ? 'My Medical Results' : 'Medical Results Submission',
+      icon: <Assignment />,
+      path: '/medical-results',
+      roles: ['admin', 'doctor', 'patient'],
+    },
     { text: 'Ratings', icon: <StarRate />, path: '/ratings' },
     { text: 'Analytics', icon: <BarChart />, path: '/analytics', roles: ['admin'] },
     { text: 'Profile', icon: <Person />, path: '/profile' },

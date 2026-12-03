@@ -291,8 +291,8 @@ const Dashboard = () => {
           <Grid container spacing={3}>
             <Grid item xs={12} lg={8}>
               <Card sx={{ height: '100%', minWidth: 0 }}>
-                <CardContent sx={{ minWidth: 0 }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                <CardContent sx={{ minWidth: 0, p: 2, '&:last-child': { pb: 2 } }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                     <Box>
                       <Typography variant="h6" sx={{ fontWeight: 600 }}>
                         Appointments Trend
@@ -350,7 +350,7 @@ const Dashboard = () => {
 
             <Grid item xs={12} lg={4}>
               <Card sx={{ height: '100%', minWidth: 0 }}>
-                <CardContent sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <CardContent sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, p: 2, '&:last-child': { pb: 2 } }}>
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="h6" sx={{ fontWeight: 600 }}>
                       Appointment Status

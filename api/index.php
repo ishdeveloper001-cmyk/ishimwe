@@ -61,6 +61,43 @@ function deleteProfileImageFile(?string $path): void
     if (is_file($file) && !unlink($file)) error_log('Unable to remove obsolete profile image: ' . $filename);
 }
 
+function reportFail(PDO $pdo, string $message, int $status = 400): never
+{
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    fail($message, $status);
+}
+
+function recordMedicalReportRevision(PDO $pdo, string $reportId, array $report, string $userId): void
+{
+    $s = $pdo->prepare('SELECT COALESCE(MAX(revision_number),0)+1 FROM medical_report_revisions WHERE report_id=?');
+    $s->execute([$reportId]);
+    $revision = (int)$s->fetchColumn();
+    $pdo->prepare(
+        'INSERT INTO medical_report_revisions
+         (id,report_id,revision_number,examination_date,findings,diagnosis,laboratory_results,treatment,prescription,recommendations,saved_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+    )->execute([
+        uuid(),$reportId,$revision,$report['examination_date'],$report['findings'],$report['diagnosis'],
+        $report['laboratory_results'],$report['treatment'],$report['prescription'],$report['recommendations'],$userId,
+    ]);
+}
+
+function recordMedicalReportAudit(
+    PDO $pdo,
+    string $reportId,
+    ?string $previousStatus,
+    string $newStatus,
+    string $action,
+    array $user,
+    ?string $feedback = null
+): void {
+    $pdo->prepare(
+        'INSERT INTO medical_report_audit
+         (id,report_id,previous_status,new_status,action,performed_by,performed_role,feedback)
+         VALUES (?,?,?,?,?,?,?,?)'
+    )->execute([uuid(),$reportId,$previousStatus,$newStatus,$action,$user['id'],$user['role'],$feedback]);
+}
+
 function profileImageRemovalRequested(array $data): bool
 {
     if (!array_key_exists('removeProfileImage', $data)) return false;
@@ -416,6 +453,60 @@ try {
     }
 
     if ($method === 'GET' && $action === 'data') respond(allData());
+    if ($method === 'GET' && $action === 'medical-reports') {
+        $u = currentUser();
+        $values = [];
+        if ($u['role'] === 'admin') {
+            $where = "r.status<>'draft'";
+        } elseif ($u['role'] === 'doctor') {
+            $where = 'r.doctor_id=?';
+            $values[] = $u['id'];
+        } else {
+            $where = "r.patient_id=? AND r.status='published'";
+            $values[] = $u['id'];
+        }
+        $s = $pdo->prepare(
+            "SELECT r.id,r.appointment_id AS appointmentId,r.patient_id AS patientId,r.doctor_id AS doctorId,
+                    r.examination_date AS examinationDate,r.findings,r.diagnosis,r.laboratory_results AS laboratoryResults,
+                    r.treatment,r.prescription,r.recommendations,r.status,r.admin_feedback AS adminFeedback,
+                    r.submitted_at AS submittedAt,r.approved_at AS approvedAt,r.published_at AS publishedAt,
+                    r.created_at AS createdAt,r.updated_at AS updatedAt,a.appointment_date AS appointmentDate,
+                    a.appointment_time AS appointmentTime,a.reason AS appointmentReason,p.name AS patientName,
+                    d.name AS doctorName,approver.name AS approverName,publisher.name AS publisherName
+             FROM medical_reports r
+             JOIN appointments a ON a.id=r.appointment_id
+             JOIN users p ON p.id=r.patient_id
+             JOIN users d ON d.id=r.doctor_id
+             LEFT JOIN users approver ON approver.id=r.approved_by
+             LEFT JOIN users publisher ON publisher.id=r.published_by
+             WHERE $where ORDER BY r.updated_at DESC"
+        );
+        $s->execute($values);
+        $reports = $s->fetchAll();
+        if ($u['role'] !== 'patient') {
+            foreach ($reports as &$report) {
+                $history = $pdo->prepare(
+                    'SELECT h.previous_status AS previousStatus,h.new_status AS newStatus,h.action,
+                            h.performed_role AS performedRole,h.feedback,h.created_at AS createdAt,u.name AS performedBy
+                     FROM medical_report_audit h JOIN users u ON u.id=h.performed_by
+                     WHERE h.report_id=? ORDER BY h.created_at,h.id'
+                );
+                $history->execute([$report['id']]);
+                $report['history'] = $history->fetchAll();
+                $revisions = $pdo->prepare(
+                    'SELECT v.revision_number AS revisionNumber,v.examination_date AS examinationDate,v.findings,
+                            v.diagnosis,v.laboratory_results AS laboratoryResults,v.treatment,v.prescription,
+                            v.recommendations,v.saved_at AS savedAt,u.name AS savedBy
+                     FROM medical_report_revisions v JOIN users u ON u.id=v.saved_by
+                     WHERE v.report_id=? ORDER BY v.revision_number DESC'
+                );
+                $revisions->execute([$report['id']]);
+                $report['revisions'] = $revisions->fetchAll();
+            }
+            unset($report);
+        }
+        respond($reports);
+    }
     if ($method === 'POST' && $action === 'login') {
         requireFields($data, ['email','password']);
         $loginEmail = strtolower(trim((string)$data['email']));
@@ -580,6 +671,175 @@ try {
         $s = $pdo->prepare('SELECT u.id,u.role,u.name,u.email,u.phone,u.date_of_birth,u.address,u.profile_image,d.profile_image AS doctor_profile_image FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id WHERE u.id=?'); $s->execute([$id]);
         respond(['success'=>true,'user'=>userPayload($s->fetch())]);
     }
+    if ($method === 'POST' && $action === 'medical-report') {
+        requireFields($data, ['operation']);
+        $operation = (string)$data['operation'];
+        if (!in_array($operation, ['save','submit','approve','reject','publish'], true)) {
+            fail('Medical report action is invalid.');
+        }
+
+        if ($operation === 'save') {
+            $u = requireRole(['doctor']);
+            requireFields($data, ['appointmentId','examinationDate']);
+            $appointmentId = (string)$data['appointmentId'];
+            $examinationDate = (string)$data['examinationDate'];
+            if (!validDate($examinationDate)) fail('Examination date is invalid.');
+            $content = [];
+            foreach ([
+                'findings','diagnosis','laboratoryResults','treatment','prescription','recommendations',
+            ] as $field) {
+                $value = $data[$field] ?? '';
+                if (!is_string($value)) fail(ucfirst($field) . ' must be text.');
+                if (mb_strlen($value) > 20000) fail(ucfirst($field) . ' cannot exceed 20,000 characters.');
+                $content[$field] = trim($value);
+            }
+            $reportId = isset($data['id']) && trim((string)$data['id']) !== ''
+                ? idFrom($data, 'id')
+                : null;
+
+            $pdo->beginTransaction();
+            try {
+                if ($reportId !== null) {
+                    $s = $pdo->prepare('SELECT id,appointment_id,doctor_id,status FROM medical_reports WHERE id=? FOR UPDATE');
+                    $s->execute([$reportId]);
+                    $report = $s->fetch();
+                    if (!$report) reportFail($pdo, 'Medical report not found.', 404);
+                    if ($report['doctor_id'] !== $u['id']) reportFail($pdo, 'You may only manage your own reports.', 403);
+                    if (!in_array($report['status'], ['draft','rejected'], true)) {
+                        reportFail($pdo, 'Only draft or rejected reports can be edited.', 409);
+                    }
+                    if ($report['appointment_id'] !== $appointmentId) {
+                        reportFail($pdo, 'A report cannot be moved to another appointment.', 409);
+                    }
+                    $pdo->prepare(
+                        'UPDATE medical_reports
+                         SET examination_date=?,findings=?,diagnosis=?,laboratory_results=?,treatment=?,prescription=?,recommendations=?
+                         WHERE id=?'
+                    )->execute([
+                        $examinationDate,$content['findings'],$content['diagnosis'],$content['laboratoryResults'],
+                        $content['treatment'],$content['prescription'],$content['recommendations'],$reportId,
+                    ]);
+                    $snapshot = [
+                        'examination_date'=>$examinationDate,'findings'=>$content['findings'],'diagnosis'=>$content['diagnosis'],
+                        'laboratory_results'=>$content['laboratoryResults'],'treatment'=>$content['treatment'],
+                        'prescription'=>$content['prescription'],'recommendations'=>$content['recommendations'],
+                    ];
+                    recordMedicalReportRevision($pdo, $reportId, $snapshot, $u['id']);
+                    recordMedicalReportAudit($pdo, $reportId, $report['status'], $report['status'], 'saved', $u);
+                } else {
+                    $s = $pdo->prepare(
+                        'SELECT patient_id,doctor_id,status FROM appointments WHERE id=? FOR UPDATE'
+                    );
+                    $s->execute([$appointmentId]);
+                    $appointment = $s->fetch();
+                    if (!$appointment) reportFail($pdo, 'Appointment not found.', 404);
+                    if ($appointment['doctor_id'] !== $u['id']) {
+                        reportFail($pdo, 'You may only create reports for your own appointments.', 403);
+                    }
+                    if (!in_array($appointment['status'], ['confirmed','approved','scheduled','completed'], true)) {
+                        reportFail($pdo, 'A report requires an accepted appointment.', 409);
+                    }
+                    $s = $pdo->prepare('SELECT id FROM medical_reports WHERE appointment_id=?');
+                    $s->execute([$appointmentId]);
+                    if ($s->fetch()) reportFail($pdo, 'A report already exists for this appointment.', 409);
+                    $reportId = uuid();
+                    $pdo->prepare(
+                        'INSERT INTO medical_reports
+                         (id,appointment_id,patient_id,doctor_id,examination_date,findings,diagnosis,
+                          laboratory_results,treatment,prescription,recommendations,status)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+                    )->execute([
+                        $reportId,$appointmentId,$appointment['patient_id'],$appointment['doctor_id'],$examinationDate,
+                        $content['findings'],$content['diagnosis'],$content['laboratoryResults'],$content['treatment'],
+                        $content['prescription'],$content['recommendations'],'draft',
+                    ]);
+                    $snapshot = [
+                        'examination_date'=>$examinationDate,'findings'=>$content['findings'],'diagnosis'=>$content['diagnosis'],
+                        'laboratory_results'=>$content['laboratoryResults'],'treatment'=>$content['treatment'],
+                        'prescription'=>$content['prescription'],'recommendations'=>$content['recommendations'],
+                    ];
+                    recordMedicalReportRevision($pdo, $reportId, $snapshot, $u['id']);
+                    recordMedicalReportAudit($pdo, $reportId, null, 'draft', 'created', $u);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
+            respond(['id'=>$reportId,'status'=>$report['status'] ?? 'draft']);
+        }
+
+        requireFields($data, ['id']);
+        $reportId = idFrom($data, 'id');
+        if ($operation === 'submit') {
+            $u = requireRole(['doctor']);
+        } else {
+            $u = requireRole(['admin']);
+        }
+        $feedback = null;
+        if ($operation === 'reject') {
+            requireFields($data, ['feedback']);
+            $feedback = trim((string)$data['feedback']);
+            if ($feedback === '') fail('A rejection explanation is required.');
+            if (mb_strlen($feedback) > 4000) fail('Administrator feedback cannot exceed 4,000 characters.');
+        }
+        $pdo->beginTransaction();
+        try {
+            $s = $pdo->prepare('SELECT * FROM medical_reports WHERE id=? FOR UPDATE');
+            $s->execute([$reportId]);
+            $report = $s->fetch();
+            if (!$report) reportFail($pdo, 'Medical report not found.', 404);
+            if ($u['role'] === 'doctor' && $report['doctor_id'] !== $u['id']) {
+                reportFail($pdo, 'You may only submit your own reports.', 403);
+            }
+
+            $previousStatus = $report['status'];
+            if ($operation === 'submit') {
+                if (!in_array($previousStatus, ['draft','rejected'], true)) {
+                    reportFail($pdo, 'Only draft or rejected reports can be submitted.', 409);
+                }
+                if (trim((string)$report['findings']) === '' || trim((string)$report['diagnosis']) === '') {
+                    reportFail($pdo, 'Examination findings and diagnosis are required before submission.', 400);
+                }
+                $newStatus = 'pending_review';
+                $auditAction = $previousStatus === 'rejected' ? 'resubmitted' : 'submitted';
+                $pdo->prepare(
+                    'UPDATE medical_reports SET status=?,submitted_at=NOW(),admin_feedback=NULL WHERE id=?'
+                )->execute([$newStatus,$reportId]);
+            } elseif ($operation === 'approve' || $operation === 'reject') {
+                if ($previousStatus !== 'pending_review') {
+                    reportFail($pdo, 'Only reports pending review can be approved or rejected.', 409);
+                }
+                $newStatus = $operation === 'approve' ? 'approved' : 'rejected';
+                $auditAction = $operation === 'approve' ? 'approved' : 'rejected';
+                if ($operation === 'approve') {
+                    $pdo->prepare(
+                        'UPDATE medical_reports SET status=?,approved_by=?,approved_at=NOW(),admin_feedback=NULL WHERE id=?'
+                    )->execute([$newStatus,$u['id'],$reportId]);
+                } else {
+                    $pdo->prepare(
+                        'UPDATE medical_reports SET status=?,admin_feedback=? WHERE id=?'
+                    )->execute([$newStatus,$feedback,$reportId]);
+                }
+            } else {
+                if ($previousStatus !== 'approved') {
+                    reportFail($pdo, 'Only approved reports can be published.', 409);
+                }
+                $newStatus = 'published';
+                $auditAction = 'published';
+                $pdo->prepare(
+                    'UPDATE medical_reports SET status=?,published_by=?,published_at=NOW() WHERE id=?'
+                )->execute([$newStatus,$u['id'],$reportId]);
+            }
+            recordMedicalReportAudit($pdo, $reportId, $previousStatus, $newStatus, $auditAction, $u, $feedback);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        respond(['id'=>$reportId,'status'=>$newStatus]);
+    }
+
     if ($method === 'POST' && $action === 'save') {
         requireFields($data,['entity','operation']);
         $entity = (string)$data['entity']; $operation = (string)$data['operation'];
