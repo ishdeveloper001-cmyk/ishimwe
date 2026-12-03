@@ -920,21 +920,30 @@ try {
             if ($feedback !== null && !is_string($feedback)) fail('Feedback must be text.');
             $feedback = $feedback ?? '';
             if (mb_strlen($feedback) > 2000) fail('Feedback cannot exceed 2,000 characters.');
-            $s=$pdo->prepare("SELECT patient_id,doctor_id,status,appointment_date,appointment_time FROM appointments WHERE id=?"); $s->execute([$data['appointmentId']]); $apt=$s->fetch();
-            if (!$apt || ($u['role']==='patient' && $apt['patient_id']!==$u['id'])) fail('Appointment not found.',404);
-            if ($apt['status'] !== 'completed') fail('Only completed appointments can be rated.',409);
-            $duplicate = $pdo->prepare('SELECT 1 FROM ratings WHERE appointment_id=? AND rated_by=? LIMIT 1');
-            $duplicate->execute([$data['appointmentId'],$u['id']]);
-            if ($duplicate->fetchColumn()) fail('You have already rated this appointment.',409);
-            $id=(string)($data['id']??uuid());
+            $pdo->beginTransaction();
             try {
+                $s=$pdo->prepare("SELECT patient_id,doctor_id,status,appointment_date,appointment_time FROM appointments WHERE id=? FOR UPDATE");
+                $s->execute([$data['appointmentId']]); $apt=$s->fetch();
+                if (!$apt || ($u['role']==='patient' && $apt['patient_id']!==$u['id'])) fail('Appointment not found.',404);
+                if ($apt['status'] !== 'completed') fail('Only completed appointments can be rated.',409);
+                $duplicate = $pdo->prepare('SELECT 1 FROM ratings WHERE appointment_id=? AND rated_by=? LIMIT 1');
+                $duplicate->execute([$data['appointmentId'],$u['id']]);
+                if ($duplicate->fetchColumn()) fail('You have already rated this appointment.',409);
+                if ($u['role'] === 'admin') {
+                    $clientRating = $pdo->prepare('SELECT 1 FROM ratings WHERE appointment_id=? AND rated_by=patient_id LIMIT 1');
+                    $clientRating->execute([$data['appointmentId']]);
+                    if ($clientRating->fetchColumn()) fail('The client has already rated this appointment.',409);
+                }
+                $id=(string)($data['id']??uuid());
                 $pdo->prepare('INSERT INTO ratings (id,appointment_id,patient_id,doctor_id,rated_by,rating,feedback) VALUES (?,?,?,?,?,?,?)')
                     ->execute([$id,$data['appointmentId'],$apt['patient_id'],$apt['doctor_id'],$u['id'],$rating,$feedback]);
+                $pdo->prepare('UPDATE doctor_profiles SET rating=(SELECT AVG(rating) FROM ratings WHERE doctor_id=?) WHERE user_id=?')->execute([$apt['doctor_id'],$apt['doctor_id']]);
+                $pdo->commit();
             } catch (PDOException $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
                 if (($e->errorInfo[1] ?? null) === 1062) fail('You have already rated this appointment.',409);
                 throw $e;
             }
-            $pdo->prepare('UPDATE doctor_profiles SET rating=(SELECT AVG(rating) FROM ratings WHERE doctor_id=?) WHERE user_id=?')->execute([$apt['doctor_id'],$apt['doctor_id']]);
             respond(['id'=>$id]);
         }
         fail('Unsupported entity.',404);

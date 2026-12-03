@@ -21,7 +21,9 @@ export default function RatingPage({ user }) {
 
   const ratings = dataStore.getRatings();
   const ratedIds = new Set(
-    ratings.filter((item) => item.ratedBy === user?.id).map((item) => item.appointmentId)
+    ratings
+      .filter((item) => user?.role === 'admin' || item.ratedBy === user?.id)
+      .map((item) => item.appointmentId)
   );
   const eligible = dataStore.getAppointments().filter((appointment) =>
     appointment.status === 'completed'
@@ -59,7 +61,32 @@ export default function RatingPage({ user }) {
   };
 
   const columns = [
+    ...(user?.role === 'admin' ? [
+      {
+        field: 'appointmentId',
+        headerName: 'Appointment',
+        width: 180,
+        valueGetter: ({ row }) => {
+          const appointment = dataStore.getAppointmentById(row.appointmentId);
+          return appointment
+            ? `${appointment.date} ${String(appointment.time || '').slice(0, 5)}`
+            : row.appointmentId;
+        },
+      },
+      {
+        field: 'patientId',
+        headerName: 'Client',
+        flex: 1,
+        valueGetter: ({ value }) => dataStore.getPatientById(value)?.name || value,
+      },
+    ] : []),
     { field: 'doctorId', headerName: 'Doctor', flex: 1, valueGetter: ({ value }) => dataStore.getDoctorById(value)?.name || value },
+    ...(user?.role === 'admin' ? [{
+      field: 'ratedBy',
+      headerName: 'Rated by',
+      width: 130,
+      valueGetter: ({ row }) => row.ratedBy === row.patientId ? 'Client' : 'Administrator',
+    }] : []),
     { field: 'rating', headerName: 'Rating', width: 150, renderCell: (params) => {
       const feedbackRating = typeof params.row.feedback === 'string' && params.row.feedback.trim() !== ''
         ? Number(params.row.feedback)
@@ -109,10 +136,14 @@ export default function RatingPage({ user }) {
         <Typography variant="h5" fontWeight={700}>Ratings & Feedback</Typography>
       </Stack>
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess('')}>{success}</Alert>}
-      <Typography variant="h6" fontWeight={600} sx={{ mb: 1 }}>Completed appointments to rate</Typography>
-      <Paper sx={{ height: 320, mb: 3 }}>
-        <DataGrid rows={eligible} columns={appointmentColumns} getRowId={(row) => row.id} />
-      </Paper>
+      {eligible.length > 0 && (
+        <>
+          <Typography variant="h6" fontWeight={600} sx={{ mb: 1 }}>Completed appointments to rate</Typography>
+          <Paper sx={{ height: 320, mb: 3 }}>
+            <DataGrid rows={eligible} columns={appointmentColumns} getRowId={(row) => row.id} />
+          </Paper>
+        </>
+      )}
       <Typography variant="h6" fontWeight={600} sx={{ mb: 1 }}>Submitted ratings</Typography>
       <Paper sx={{ height: 520 }}><DataGrid rows={ratings} columns={columns} getRowId={(row) => row.id} /></Paper>
       <Dialog open={open} onClose={() => { if (!submitting) { setOpen(false); setAppointmentId(''); } }} fullWidth maxWidth="sm">
