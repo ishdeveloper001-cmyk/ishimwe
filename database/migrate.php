@@ -24,6 +24,7 @@ $columns = [
         'updated_at' => 'TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
         'profile_image' => 'VARCHAR(255) NULL',
         'date_of_birth' => 'DATE NULL',
+        'address' => 'VARCHAR(255) NULL',
     ],
     'doctor_profiles' => [
         'specialization_id' => 'CHAR(32) NULL',
@@ -130,6 +131,11 @@ $pdo->exec(
     'UPDATE users u JOIN patient_profiles p ON p.user_id=u.id
      SET u.date_of_birth=p.date_of_birth
      WHERE u.date_of_birth IS NULL AND p.date_of_birth IS NOT NULL'
+);
+$pdo->exec(
+    'UPDATE users u JOIN patient_profiles p ON p.user_id=u.id
+     SET u.address=p.address
+     WHERE u.address IS NULL AND p.address IS NOT NULL'
 );
 
 $ratingRaterNullable = $pdo->query(

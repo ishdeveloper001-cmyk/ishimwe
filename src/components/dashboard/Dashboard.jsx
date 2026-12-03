@@ -1,8 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Box, Grid, Card, CardContent, Typography, CircularProgress, Chip, Button } from '@mui/material';
 import { LocalHospital, People, CalendarMonth, TrendingUp } from '@mui/icons-material';
-import { LineChart, Line, Area, AreaChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
+import { Area, AreaChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
 import dataStore from '../../data/dataStore.jsx';
+
+const APPOINTMENT_STATUSES = [
+  { key: 'pending', name: 'Pending' },
+  { key: 'confirmed', name: 'Confirmed' },
+  { key: 'rejected', name: 'Rejected' },
+  { key: 'approved', name: 'Approved' },
+  { key: 'scheduled', name: 'Scheduled' },
+  { key: 'completed', name: 'Completed' },
+  { key: 'postponed', name: 'Postponed' },
+  { key: 'overdue', name: 'Overdue' },
+  { key: 'cancelled', name: 'Cancelled' },
+];
+
+const dateKey = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const Dashboard = () => {
   const [stats, setStats] = useState({ totalDoctors: 0, totalPatients: 0, totalAppointments: 0, todayAppointments: 0 });
@@ -10,80 +29,114 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [timeRange, setTimeRange] = useState('week');
 
-  useEffect(() => { loadDashboardData(); }, [timeRange]);
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
+      await dataStore.ready;
       const doctors = dataStore.getDoctors();
       const patients = dataStore.getPatients();
       const appointments = dataStore.getAppointments();
-      
-      const today = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
-      const todayAppointments = appointments.filter((apt) => apt.date === today);
-      
-      setStats({ 
-        totalDoctors: doctors.length, 
-        totalPatients: patients.length, 
-        totalAppointments: appointments.length, 
-        todayAppointments: todayAppointments.length 
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const todayKey = dateKey(today);
+      const todayAppointments = appointments.filter((appointment) => String(appointment.date || '').slice(0, 10) === todayKey);
+
+      setStats({
+        totalDoctors: doctors.length,
+        totalPatients: patients.length,
+        totalAppointments: appointments.length,
+        todayAppointments: todayAppointments.length,
       });
 
-      const daysBack = timeRange === 'week' ? 7 : timeRange === 'month' ? 30 : 90;
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - daysBack);
-      const startDateStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-${String(startDate.getDate()).padStart(2, '0')}`;
-      const filteredAppointments = appointments.filter(apt => apt.date >= startDateStr);
-
-      const dailyAppointments = [];
-      for (let i = daysBack - 1; i >= 0; i--) {
-        const date = new Date();
-        date.setDate(date.getDate() - i);
-        const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
-        const dayAppointments = filteredAppointments.filter((apt) => apt.date === dateStr).length;
-        dailyAppointments.push({ date: dayName, appointments: dayAppointments });
+      const dayCount = timeRange === 'week' ? 7 : timeRange === 'month' ? 30 : 90;
+      const startDate = new Date(today);
+      if (timeRange === 'week') {
+        startDate.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+      } else {
+        startDate.setDate(today.getDate() - dayCount + 1);
       }
-      setChartsData((prev) => ({ ...prev, dailyAppointments }));
+      const startDateKey = dateKey(startDate);
+      const endDate = new Date(startDate);
+      endDate.setDate(startDate.getDate() + dayCount - 1);
+      const endDateKey = dateKey(endDate);
+      const filteredAppointments = appointments.filter((appointment) => {
+        const appointmentDate = String(appointment.date || '').slice(0, 10);
+        return appointmentDate >= startDateKey && appointmentDate <= endDateKey;
+      });
+      const appointmentsByDate = new Map();
+      filteredAppointments.forEach((appointment) => {
+        const appointmentDate = String(appointment.date || '').slice(0, 10);
+        appointmentsByDate.set(appointmentDate, (appointmentsByDate.get(appointmentDate) || 0) + 1);
+      });
+      const dailyAppointments = [];
+      for (let i = 0; i < dayCount; i++) {
+        const date = new Date(startDate);
+        date.setDate(startDate.getDate() + i);
+        const fullDate = dateKey(date);
+        const weekday = date.toLocaleDateString('en-US', { weekday: 'short' });
+        dailyAppointments.push({
+          date: fullDate,
+          day: timeRange === 'week' ? weekday : `${date.getMonth() + 1}/${date.getDate()}`,
+          appointments: appointmentsByDate.get(fullDate) || 0,
+        });
+      }
 
       const doctorCounts = {};
-      filteredAppointments.forEach((apt) => {
-        const doctor = dataStore.getDoctorById(apt.doctorId);
+      filteredAppointments.forEach((appointment) => {
+        const doctor = dataStore.getDoctorById(appointment.doctorId);
         if (doctor) doctorCounts[doctor.name] = (doctorCounts[doctor.name] || 0) + 1;
       });
-      const workloadData = Object.entries(doctorCounts)
+      const doctorWorkload = Object.entries(doctorCounts)
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count)
         .slice(0, 5);
-      setChartsData((prev) => ({ ...prev, doctorWorkload: workloadData }));
 
-      const specCounts = {};
+      const specializationCounts = {};
       doctors.forEach((doctor) => {
-        specCounts[doctor.specialization] = (specCounts[doctor.specialization] || 0) + 1;
+        specializationCounts[doctor.specialization] = (specializationCounts[doctor.specialization] || 0) + 1;
       });
-      const specData = Object.entries(specCounts).map(([name, value]) => ({ name, value }));
-      setChartsData((prev) => ({ ...prev, specializationDistribution: specData }));
+      const specializationDistribution = Object.entries(specializationCounts)
+        .map(([name, value]) => ({ name, value }));
 
-      const statusCounts = { scheduled: 0, completed: 0, cancelled: 0, 'in-progress': 0 };
-      filteredAppointments.forEach((apt) => {
-        if (statusCounts.hasOwnProperty(apt.status)) statusCounts[apt.status]++;
+      const statusCounts = Object.fromEntries(APPOINTMENT_STATUSES.map(({ key }) => [key, 0]));
+      appointments.forEach((appointment) => {
+        const status = String(appointment.status || '').toLowerCase();
+        if (statusCounts[status] !== undefined) statusCounts[status]++;
       });
-      const statusData = Object.entries(statusCounts)
-        .map(([name, value]) => ({ 
-          name: name.charAt(0).toUpperCase() + name.slice(1), 
-          value 
-        }));
-      setChartsData((prev) => ({ ...prev, appointmentStatus: statusData }));
+      const appointmentStatus = APPOINTMENT_STATUSES.map(({ key, name }) => ({
+        key,
+        name,
+        value: statusCounts[key],
+      }));
+
+      setChartsData({
+        dailyAppointments,
+        doctorWorkload,
+        specializationDistribution,
+        appointmentStatus,
+      });
     } catch (error) {
       console.error('Failed to load dashboard data:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [timeRange]);
 
-  const COLORS = ['#6366f1', '#ec4899', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6'];
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (active) void loadDashboardData();
+    };
+    window.addEventListener('clinic-data-ready', refresh);
+    refresh();
+    return () => {
+      active = false;
+      window.removeEventListener('clinic-data-ready', refresh);
+    };
+  }, [loadDashboardData]);
+
+  const COLORS = ['#6366f1', '#ec4899', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#84cc16', '#f97316'];
+  const appointmentStatusTotal = chartsData.appointmentStatus.reduce((total, entry) => total + entry.value, 0);
 
   const statCards = [
     { 
@@ -237,8 +290,8 @@ const Dashboard = () => {
 
           <Grid container spacing={3}>
             <Grid item xs={12} lg={8}>
-              <Card sx={{ height: '100%' }}>
-                <CardContent>
+              <Card sx={{ height: '100%', minWidth: 0 }}>
+                <CardContent sx={{ minWidth: 0 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                     <Box>
                       <Typography variant="h6" sx={{ fontWeight: 600 }}>
@@ -249,8 +302,8 @@ const Dashboard = () => {
                       </Typography>
                     </Box>
                     <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Chip 
-                        label="This Week" 
+                      <Chip
+                        label={timeRange === 'week' ? 'This Week (Mon-Sun)' : timeRange === 'month' ? 'Last 30 Days' : 'Last 90 Days'}
                         size="small" 
                         sx={{ 
                           bgcolor: 'primary.main',
@@ -260,7 +313,7 @@ const Dashboard = () => {
                       />
                     </Box>
                   </Box>
-                  <Box sx={{ height: 350 }}>
+                  <Box sx={{ height: { xs: 230, sm: 250 }, minWidth: 0 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={chartsData.dailyAppointments}>
                         <defs>
@@ -270,9 +323,10 @@ const Dashboard = () => {
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis dataKey="date" stroke="#64748b" />
-                        <YAxis stroke="#64748b" />
+                        <XAxis dataKey="day" stroke="#64748b" interval={timeRange === 'week' ? 0 : 'preserveStartEnd'} tick={{ fontSize: 12 }} />
+                        <YAxis stroke="#64748b" allowDecimals={false} />
                         <Tooltip 
+                          labelFormatter={(label, payload) => payload?.[0]?.payload?.date || label}
                           contentStyle={{ 
                             borderRadius: 12, 
                             border: 'none',
@@ -295,9 +349,9 @@ const Dashboard = () => {
             </Grid>
 
             <Grid item xs={12} lg={4}>
-              <Card sx={{ height: '100%' }}>
-                <CardContent>
-                  <Box sx={{ mb: 3 }}>
+              <Card sx={{ height: '100%', minWidth: 0 }}>
+                <CardContent sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  <Box sx={{ mb: 2 }}>
                     <Typography variant="h6" sx={{ fontWeight: 600 }}>
                       Appointment Status
                     </Typography>
@@ -305,25 +359,26 @@ const Dashboard = () => {
                       Current status distribution
                     </Typography>
                   </Box>
-                  <Box sx={{ height: 300 }}>
+                  <Box sx={{ width: '100%', height: { xs: 220, sm: 200, lg: 180 }, minWidth: 0, position: 'relative' }}>
                     <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
+                      <PieChart margin={{ top: 8, right: 12, bottom: 8, left: 12 }}>
                         <Pie
                           data={chartsData.appointmentStatus}
                           cx="50%"
                           cy="50%"
-                          innerRadius={70}
-                          outerRadius={110}
-                          paddingAngle={5}
+                          innerRadius="56%"
+                          outerRadius="78%"
+                          paddingAngle={2}
                           dataKey="value"
-                          label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                          labelLine={false}
+                          nameKey="name"
+                          stroke="none"
                         >
                           {chartsData.appointmentStatus.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                            <Cell key={entry.key} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
                         <Tooltip 
+                          formatter={(value, name) => [value, name]}
                           contentStyle={{ 
                             borderRadius: 12, 
                             border: 'none',
@@ -332,6 +387,40 @@ const Dashboard = () => {
                         />
                       </PieChart>
                     </ResponsiveContainer>
+                    <Box sx={{
+                      position: 'absolute',
+                      top: '50%',
+                      left: '50%',
+                      transform: 'translate(-50%, -50%)',
+                      textAlign: 'center',
+                      pointerEvents: 'none',
+                    }}>
+                      <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.1 }}>
+                        {appointmentStatusTotal}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Appointments
+                      </Typography>
+                    </Box>
+                  </Box>
+                  <Box sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' },
+                    gap: { xs: 0.5, sm: 0.75 },
+                    width: '100%',
+                    mt: 0.5,
+                  }}>
+                    {chartsData.appointmentStatus.map((entry, index) => (
+                      <Box key={entry.key} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                        <Box sx={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, bgcolor: COLORS[index % COLORS.length] }} />
+                        <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.2 }}>
+                          {entry.name}
+                        </Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                          {entry.value}
+                        </Typography>
+                      </Box>
+                    ))}
                   </Box>
                 </CardContent>
               </Card>

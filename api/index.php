@@ -296,19 +296,27 @@ function savePerson(PDO $pdo, array $data, string $entity, string $operation, ?a
     $dob = $data['dateOfBirth'] ?? null;
     if ($dob !== null && $dob !== '' && (!validDate((string)$dob) || (string)$dob > date('Y-m-d'))) fail('Date of birth is invalid.');
     $dob = $dob ?: null;
+    $address = $data['address'] ?? null;
+    if ($address !== null && mb_strlen((string)$address) > 255) fail('Address cannot exceed 255 characters.');
     $pdo->beginTransaction();
     try {
         if ($operation === 'create') {
             $password = (string)($data['password'] ?? '');
             validatePassword($password);
-            $s = $pdo->prepare('INSERT INTO users (id,role,name,email,phone,date_of_birth,password_hash) VALUES (?,?,?,?,?,?,?)');
-            $s->execute([$id,$entity,$name,$email,$phone,$dob,password_hash($password,PASSWORD_DEFAULT)]);
+            $s = $pdo->prepare('INSERT INTO users (id,role,name,email,phone,date_of_birth,address,password_hash) VALUES (?,?,?,?,?,?,?,?)');
+            $s->execute([$id,$entity,$name,$email,$phone,$dob,$address,password_hash($password,PASSWORD_DEFAULT)]);
         } else {
             $s = $pdo->prepare("SELECT role,profile_image FROM users WHERE id=? AND is_active=1"); $s->execute([$id]); $row = $s->fetch();
             if (!$row || $row['role'] !== $entity) fail(ucfirst($entity) . ' not found.', 404);
             $oldProfileImage = $row['profile_image'];
-            $s = $pdo->prepare('UPDATE users SET name=?,email=?,phone=? WHERE id=?');
-            $s->execute([$name,$email,$phone,$id]);
+            $userFields = ['name=?','email=?','phone=?'];
+            $userValues = [$name,$email,$phone];
+            if (array_key_exists('address', $data)) {
+                $userFields[] = 'address=?';
+                $userValues[] = $address;
+            }
+            $userValues[] = $id;
+            $pdo->prepare('UPDATE users SET ' . implode(',', $userFields) . ' WHERE id=?')->execute($userValues);
             if (!empty($data['password'])) { validatePassword((string)$data['password']); $s = $pdo->prepare('UPDATE users SET password_hash=? WHERE id=?'); $s->execute([password_hash($data['password'],PASSWORD_DEFAULT),$id]); }
         }
         $newProfileImage = $removeProfileImage ? null : $oldProfileImage;
@@ -349,22 +357,26 @@ function savePerson(PDO $pdo, array $data, string $entity, string $operation, ?a
         } else {
             $gender = $data['gender'] ?? null;
             if ($gender !== null && $gender !== '' && !in_array((string)$gender,['Male','Female','Other'],true)) fail('Gender is invalid.');
-            $address = $data['address'] ?? null;
             $emergencyContact = $data['emergencyContact'] ?? null;
             $medicalHistory = $data['medicalHistory'] ?? null;
-            if ($address !== null && mb_strlen((string)$address) > 255) fail('Address cannot exceed 255 characters.');
             if ($emergencyContact !== null && mb_strlen((string)$emergencyContact) > 150) fail('Emergency contact cannot exceed 150 characters.');
             if ($medicalHistory !== null && mb_strlen((string)$medicalHistory) > 2000) fail('Medical history cannot exceed 2,000 characters.');
             $dateOfBirthUpdate = $operation === 'create' || array_key_exists('dateOfBirth', $data)
                 ? 'date_of_birth=VALUES(date_of_birth),'
                 : '';
+            $addressUpdate = $operation === 'create' || array_key_exists('address', $data)
+                ? 'address=VALUES(address),'
+                : '';
             $s = $pdo->prepare(
                 'INSERT INTO patient_profiles (user_id,date_of_birth,gender,address,emergency_contact,medical_history,registration_date)
-                 VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ' . $dateOfBirthUpdate . 'gender=VALUES(gender),address=VALUES(address),emergency_contact=VALUES(emergency_contact),medical_history=VALUES(medical_history)'
+                 VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ' . $dateOfBirthUpdate . 'gender=VALUES(gender),' . $addressUpdate . 'emergency_contact=VALUES(emergency_contact),medical_history=VALUES(medical_history)'
             );
-            $s->execute([$id,$dob,$data['gender']??null,$data['address']??null,$data['emergencyContact']??null,$data['medicalHistory']??null,$data['registrationDate']??date('Y-m-d')]);
+            $s->execute([$id,$dob,$data['gender']??null,$address,$data['emergencyContact']??null,$data['medicalHistory']??null,$data['registrationDate']??date('Y-m-d')]);
             if ($operation === 'create' || array_key_exists('dateOfBirth', $data)) {
                 $pdo->prepare('UPDATE users SET date_of_birth=? WHERE id=?')->execute([$dob,$id]);
+            }
+            if ($operation === 'create' || array_key_exists('address', $data)) {
+                $pdo->prepare('UPDATE users SET address=? WHERE id=?')->execute([$address,$id]);
             }
         }
         if ($hasProfileImageUpload) {
@@ -408,7 +420,7 @@ try {
         requireFields($data, ['email','password']);
         $loginEmail = strtolower(trim((string)$data['email']));
         if (!filter_var($loginEmail, FILTER_VALIDATE_EMAIL) || trim((string)$data['password']) === '') fail('Email and password are required.',400);
-        $s = $pdo->prepare('SELECT u.*,d.profile_image AS doctor_profile_image,p.address FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id LEFT JOIN patient_profiles p ON p.user_id=u.id WHERE u.email=? AND u.is_active=1 LIMIT 1');
+        $s = $pdo->prepare('SELECT u.*,d.profile_image AS doctor_profile_image FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id WHERE u.email=? AND u.is_active=1 LIMIT 1');
         $s->execute([$loginEmail]); $u = $s->fetch();
         if (!$u || !password_verify((string)$data['password'], $u['password_hash'])) fail('Invalid email or password.', 401);
         if (password_needs_rehash($u['password_hash'], PASSWORD_DEFAULT)) {
@@ -523,6 +535,10 @@ try {
             $fields[] = 'date_of_birth=?';
             $values[] = $dob ?: null;
         }
+        if (array_key_exists('address', $data)) {
+            $fields[] = 'address=?';
+            $values[] = $address;
+        }
         $uploadedProfileImage = null;
         if ($hasProfileImageUpload) {
             $newProfileImage = storeProfileImageUpload();
@@ -561,7 +577,7 @@ try {
             throw $e;
         }
         if ($oldProfileImage !== $newProfileImage) deleteProfileImageFile($oldProfileImage);
-        $s = $pdo->prepare('SELECT u.id,u.role,u.name,u.email,u.phone,u.date_of_birth,u.profile_image,d.profile_image AS doctor_profile_image,p.address FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id LEFT JOIN patient_profiles p ON p.user_id=u.id WHERE u.id=?'); $s->execute([$id]);
+        $s = $pdo->prepare('SELECT u.id,u.role,u.name,u.email,u.phone,u.date_of_birth,u.address,u.profile_image,d.profile_image AS doctor_profile_image FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id WHERE u.id=?'); $s->execute([$id]);
         respond(['success'=>true,'user'=>userPayload($s->fetch())]);
     }
     if ($method === 'POST' && $action === 'save') {

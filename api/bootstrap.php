@@ -104,8 +104,8 @@ function currentUser(bool $required = true): ?array
         return null;
     }
     $s = db()->prepare(
-        'SELECT u.id,u.role,u.name,u.email,u.phone,u.profile_image,d.profile_image AS doctor_profile_image,u.is_active,u.date_of_birth,p.address
-         FROM users u LEFT JOIN patient_profiles p ON p.user_id=u.id LEFT JOIN doctor_profiles d ON d.user_id=u.id
+        'SELECT u.id,u.role,u.name,u.email,u.phone,u.profile_image,d.profile_image AS doctor_profile_image,u.is_active,u.date_of_birth,u.address
+         FROM users u LEFT JOIN doctor_profiles d ON d.user_id=u.id
          WHERE u.id=? LIMIT 1'
     );
     $s->execute([$id]);
@@ -208,14 +208,15 @@ function allData(): array
 
     if ($user && $user['role'] === 'admin') {
         $patients = $pdo->query(
-            'SELECT u.id,u.name,u.email,u.phone,u.date_of_birth,p.date_of_birth AS patient_date_of_birth,u.profile_image AS profileImage,u.created_at,p.gender,p.address,p.emergency_contact,p.medical_history,p.registration_date,p.is_active
+            'SELECT u.id,u.name,u.email,u.phone,u.date_of_birth,p.date_of_birth AS patient_date_of_birth,u.address,p.address AS patient_address,u.profile_image AS profileImage,u.created_at,p.gender,p.emergency_contact,p.medical_history,p.registration_date,p.is_active
              FROM users u JOIN patient_profiles p ON p.user_id=u.id WHERE u.is_active=1 ORDER BY u.name'
         )->fetchAll();
         foreach ($patients as &$p) {
             $p['role'] = 'patient'; $p['dateOfBirth'] = $p['date_of_birth'] ?: $p['patient_date_of_birth'];
+            $p['address'] = $p['address'] ?: $p['patient_address'];
             $p['registrationDate'] = $p['registration_date']; $p['medicalHistory'] = $p['medical_history'];
             $p['emergencyContact'] = $p['emergency_contact']; $p['isActive'] = (bool)$p['is_active'];
-            unset($p['date_of_birth'], $p['patient_date_of_birth'], $p['registration_date'], $p['medical_history'], $p['emergency_contact'], $p['is_active']);
+            unset($p['date_of_birth'], $p['patient_date_of_birth'], $p['patient_address'], $p['registration_date'], $p['medical_history'], $p['emergency_contact'], $p['is_active']);
         }
         unset($p);
         $appointments = $pdo->query(

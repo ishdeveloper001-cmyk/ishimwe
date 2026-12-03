@@ -76,6 +76,8 @@ try {
                 $pdo->prepare(
                     'INSERT INTO patient_profiles (user_id,date_of_birth,gender,address,emergency_contact,registration_date) VALUES (?,?,?,?,?,?)'
                 )->execute([$demoId,'1995-06-15','Other','Kigali','Emergency contact',date('Y-m-d')]);
+                $pdo->prepare('UPDATE users SET date_of_birth=?,address=? WHERE id=?')
+                    ->execute(['1995-06-15','Kigali',$demoId]);
             }
             echo "Created sample $role account: $demoEmail\n";
             if (!getenv($passwordEnv)) echo "One-time generated password: $password\n";

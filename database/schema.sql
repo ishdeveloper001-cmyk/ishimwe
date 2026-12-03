@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(190) NOT NULL UNIQUE,
     phone VARCHAR(40),
     date_of_birth DATE NULL,
+    address VARCHAR(255) NULL,
     profile_image VARCHAR(255) NULL,
     password_hash VARCHAR(255) NOT NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
